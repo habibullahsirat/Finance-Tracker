@@ -68,7 +68,7 @@ export async function requestPasswordResetAction(_state: ActionState, form: Form
   try {
     const supabase = await createClient();
     await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${getAppUrl()}/auth/callback?next=/reset-password`,
+      redirectTo: `${getAppUrl()}/auth/callback?next=/reset-password&flow=recovery`,
     });
   } catch (error) {
     console.error("Password recovery request failed", { errorType: error instanceof Error ? error.name : "unknown" });
