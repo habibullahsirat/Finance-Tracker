@@ -1,6 +1,6 @@
 # FinTrack
 
-FinTrack is a personal finance application foundation for tracking income and spending, planning budgets, and working toward financial goals. Phase 1 establishes the Next.js application, a responsive product landing page, and the initial PostgreSQL/Prisma profile schema. Authentication and financial workflows are not implemented yet.
+FinTrack is a personal finance application foundation for tracking income and spending, planning budgets, and working toward financial goals. Phase 2 adds Supabase Auth, secure account/profile pages, and session-aware server rendering. Financial workflows are planned but are not implemented yet.
 
 ## Technology stack
 
@@ -27,6 +27,15 @@ Prisma 7 requires ESM and a driver adapter for direct PostgreSQL connections. Th
 
 ## Installation
 
+Clone the repository using its actual remote URL (not available in this project workspace), then enter the project directory:
+
+```bash
+git clone <repository-url>
+cd fintrack
+```
+
+Install the locked dependencies:
+
 ```bash
 npm ci
 ```
@@ -48,6 +57,14 @@ Set these private server variables in `.env.local`:
 | `DATABASE_URL` | Runtime PostgreSQL connection used by the Prisma adapter. Choose a connection mode appropriate for the deployment. |
 | `DIRECT_URL` | Direct PostgreSQL connection used by Prisma CLI migrations. |
 | `SHADOW_DATABASE_URL` | Optional separate shadow database for `prisma migrate dev` if the database role cannot create temporary databases. |
+
+Set these Supabase Auth variables as well:
+
+| Variable | Purpose |
+| --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Project URL from Supabase Project Settings → API. |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Publishable (`sb_publishable_…`) or legacy anon key. Never use a secret/service-role key. |
+| `APP_URL` | Public app origin for email callbacks; use `http://localhost:3000` locally and your HTTPS deployment origin in production. |
 
 The Prisma config loads `.env.local` and `.env`; the Next.js app also loads these local environment files. `SHADOW_DATABASE_URL` is only needed when the database role cannot create the temporary shadow database used by `prisma migrate dev`. It must point to a separate database from `DIRECT_URL`; never use the same database for both. The example contains empty placeholders so credentials are never fabricated. `.env*` files are ignored by Git, while `.env.example` is intentionally tracked. Never add database credentials, Supabase service-role keys, or other secrets to source control or `NEXT_PUBLIC_` variables.
 
@@ -101,11 +118,27 @@ For a fresh development database, Prisma records a new migration in `prisma/migr
 | `npm run db:deploy` | Apply committed pending migrations without creating a shadow database. |
 | `npm run db:status` | Check migration status. Requires database configuration. |
 
+## Authentication setup
+
+In Supabase Authentication → URL Configuration, add `http://localhost:3000/auth/callback` to allowed redirect URLs. Add the deployed callback origin as well. Set the Site URL to the production app origin. Email confirmation and password recovery use Supabase's PKCE flow and return to `/auth/callback`; the callback exchanges the one-time code and sends users to the dashboard or password reset page. The app uses `getUser()` for server-side identity verification and refreshes cookies in the Next.js 16 `proxy.ts`.
+
+Configure Supabase email confirmation to match your desired registration policy. The default email sender is intended for evaluation and has low sending limits; set up custom SMTP before production use. Check the email templates and redirect URL allowlist if links return an error. Recovery requests return the same message whether or not an account exists.
+
+Phase 2 supports registration, password login, email confirmation, password recovery, password changes, profile name updates, and sign out. Email is owned by Supabase Auth and is read-only in the profile screen. Passwords must be 12–72 characters. No financial account or transaction data is stored in this phase.
+
+## Database security
+
+Migration `20261028120000_profiles_rls` enables Row Level Security on `public.profiles`, removes `anon`/`PUBLIC` access, and permits authenticated users to access only the row whose UUID matches `auth.uid()`. It has been applied to the configured database and verified: RLS is enabled, four owner policies exist, `anon` has no SELECT privilege, and `authenticated` has SELECT privilege subject to policy checks. Prisma server operations connect separately through the configured PostgreSQL connection and are not subject to this client-role policy. Review future committed migrations before running `npm run db:deploy`; do not use `migrate reset` against a project database.
+
 ## Project structure
 
 ```text
-app/                 App Router layout, landing page, and global styles
-lib/env.ts           Validated access to server-side database configuration
+app/                 Public pages, authentication routes/actions, dashboard, and styles
+components/           Authentication forms and dashboard controls
+lib/auth/             Session verification and safe redirect helpers
+lib/supabase/         Browser/server clients and cookie-refresh proxy
+lib/profile/          Server-only profile persistence
+lib/env.ts            Validated server environment access
 lib/prisma.ts        Lazy, reusable Prisma client for server code
 prisma/              PostgreSQL schema and migration history
 generated/prisma/    Generated Prisma Client; not committed
@@ -135,12 +168,42 @@ Phase 2 will associate the profile's `id` with the authenticated Supabase user's
 - **Migration error:** confirm `DIRECT_URL` is a direct connection, `DATABASE_URL` is configured, the database is reachable, and the database role can create tables and the required shadow database. If it cannot create databases, configure a separate `SHADOW_DATABASE_URL`. Never point it at the main database. Do not reset the main database to resolve a migration error.
 - **TypeScript or build error:** run `npm run typecheck`, `npm run lint`, and `npm run build` separately to locate the failing check.
 
-## Phase 1 scope
+## Implemented scope
 
-Implemented: project foundation, environment examples and validation, Prisma/PostgreSQL setup, the initial profile schema, and the public responsive landing page.
+Implemented: project foundation, responsive landing page, Prisma/PostgreSQL profile schema, Supabase Auth flows, protected account pages, server-side profile synchronization, and profile Row Level Security migration.
 
-Deferred: Supabase Auth, registration, login, email verification, password recovery, protected routes, user profile creation, accounts, transactions, budgets, savings goals, debts, recurring transactions, reports, notifications, and exports.
+Deferred: financial accounts, transactions, budgets, savings goals, debts, recurring transactions, reports, notifications, and exports.
 
 ## Next development phase
 
-Before Phase 2, create the Supabase project, configure `DATABASE_URL` and `DIRECT_URL`, and apply the initial migration. Phase 2 can then integrate Supabase Auth, associate profiles with real Auth user UUIDs, and implement registration, login, email verification, password reset, and protected routes.
+## Validation results
+
+| Check | Result | Details |
+| --- | --- | --- |
+| Lint | PASS | `npm run lint` completed without errors. |
+| TypeScript | PASS | `npm run typecheck` completed without errors. |
+| Prisma validation | PASS | `npm run db:validate` accepted the existing schema. |
+| Prisma generation | PASS | `npm run db:generate` generated Prisma Client 7.10.1. |
+| Production build | PASS | `npm run build` completed with Next.js 16.4.3. |
+| Database migration / RLS | PASS | `npm run db:deploy` applied the profile RLS migration; `npm run db:status` reports up to date and a read-only check confirmed RLS/policies/grants. |
+| Authentication integration | BLOCKED | Supabase project URL and publishable key are not configured in this workspace, so Auth/email flows could not be exercised end to end. |
+
+The Prisma schema and initial migration remain unchanged; the new SQL migration adds Data API RLS without changing table structure or data.
+
+## Manual authentication verification
+
+After configuring the Supabase URL/key, email redirects, and applying migrations:
+
+1. Register with a new email; verify field validation, password confirmation, and the confirmation-pending response.
+2. Verify the confirmation email arrives, then open its link; confirm the callback signs in and creates one profile row with the Auth UUID.
+3. Sign in with correct and incorrect credentials; verify success and safe error feedback.
+4. Visit `/dashboard` signed out; verify redirection to sign in. Try an external `next` value and verify it cannot leave FinTrack.
+5. Update the profile name; verify it persists after reload and the Auth email remains read-only.
+6. Change the password with correct and incorrect current passwords; verify success feedback and rejection of the incorrect password.
+7. Request recovery links for known and unknown emails; confirm the response is identical.
+8. Open a valid recovery email link; verify password reset succeeds. Open an expired link or `/reset-password` without recovery context and verify the update is blocked.
+9. Sign out and confirm the app returns to sign in.
+10. After sign out, revisit `/dashboard` directly and confirm protected content stays inaccessible.
+11. After applying the RLS migration, verify `anon` has no profile privileges and authenticated JWTs can only access their own profile row.
+
+These end-to-end checks require a configured Supabase Auth project and email delivery. They cannot be performed with only PostgreSQL connection strings.

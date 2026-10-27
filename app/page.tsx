@@ -51,9 +51,10 @@ export default function Home() {
           <nav className="main-nav" aria-label="Main navigation">
             <a href="#features">Features</a>
             <a href="#about">About</a>
+            <a href="/login">Sign in</a>
           </nav>
-          <a className="button button-small" href="#features">
-            Explore FinTrack <span aria-hidden="true">↗</span>
+          <a className="button button-small" href="/register">
+            Create account <span aria-hidden="true">↗</span>
           </a>
         </div>
       </header>
@@ -71,14 +72,14 @@ export default function Home() {
               what matters next. All in one calm, considered workspace.
             </p>
             <div className="hero-actions">
-              <a className="button" href="#features">
-                Discover what’s possible <span aria-hidden="true">↗</span>
+              <a className="button" href="/register">
+                Create your account <span aria-hidden="true">↗</span>
               </a>
               <a className="text-link" href="#about">A little about FinTrack <span aria-hidden="true">↓</span></a>
             </div>
             <div className="hero-note">
               <span className="note-icon" aria-hidden="true">✳</span>
-              <span>Thoughtful tools for everyday financial life.</span>
+              <span>Accounts are ready; finance tracking is coming in a future phase.</span>
             </div>
           </div>
 
