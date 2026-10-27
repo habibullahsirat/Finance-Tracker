@@ -2,8 +2,11 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { ensureProfile } from "@/lib/profile/service";
 import { updateProfileAction } from "@/app/actions/auth";
 import { ActionForm } from "@/components/auth/action-form";
+import { Suspense } from "react";
+import { connection } from "next/server";
 
-export default async function ProfilePage() {
+async function ProfileContent() {
+  await connection();
   const user = await getCurrentUser();
   if (!user) return null;
   const profile = await ensureProfile(user);
@@ -12,4 +15,8 @@ export default async function ProfilePage() {
       <ActionForm action={updateProfileAction} fields={[{ name: "fullName", label: "Full name", autoComplete: "name", defaultValue: profile.fullName ?? "" }]} button="Save profile" />
     </section>
   </div>;
+}
+
+export default function ProfilePage() {
+  return <Suspense fallback={<div className="loading-shell">Loading your profile…</div>}><ProfileContent /></Suspense>;
 }

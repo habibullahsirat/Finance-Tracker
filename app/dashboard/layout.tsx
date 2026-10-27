@@ -1,10 +1,14 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth/session";
 import { LogoutButton } from "@/components/dashboard/logout-button";
 
 async function ProtectedDashboard({ children }: { children: React.ReactNode }) {
+  // Supabase validates session expiry using the current time. Keep this auth
+  // and profile subtree out of the static shell and render it per request.
+  await connection();
   const user = await getCurrentUser();
   if (!user) redirect("/login?next=/dashboard");
   return <div className="dashboard-layout">
