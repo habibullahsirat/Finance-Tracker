@@ -84,7 +84,7 @@ To create and apply a development migration after configuring `DIRECT_URL` and `
 npm run db:migrate -- --name init
 ```
 
-For a fresh development database, Prisma records the migration in `prisma/migrations/` and applies it. This command is intentionally not a database reset. To inspect migration state, use `npm run db:status`.
+For a fresh development database, Prisma records a new migration in `prisma/migrations/` and applies it. This command is intentionally not a database reset. The initial migration is already committed; use `npm run db:deploy` to apply committed migrations to the configured Supabase database. `migrate deploy` does not require a shadow database. To inspect migration state, use `npm run db:status`.
 
 ## Development commands
 
@@ -98,6 +98,7 @@ For a fresh development database, Prisma records the migration in `prisma/migrat
 | `npm run db:validate` | Validate the Prisma schema. |
 | `npm run db:generate` | Generate Prisma Client. |
 | `npm run db:migrate -- --name <name>` | Create and apply a development migration. Requires database configuration. |
+| `npm run db:deploy` | Apply committed pending migrations without creating a shadow database. |
 | `npm run db:status` | Check migration status. Requires database configuration. |
 
 ## Project structure
