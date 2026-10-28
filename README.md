@@ -119,6 +119,7 @@ For a fresh development database, Prisma records a new migration in `prisma/migr
 | `npm run db:status` | Check migration status. Requires database configuration. |
 | `npm run test:finance` | Run Phase 3 money/transaction tests and category/budget deletion-policy coverage. |
 | `npm run test:budgets` | Run pure budget-period, spending, and status tests. |
+| `npm run test:reports` | Run report period, calculation, comparison, category, and CSV safety tests. |
 | `npm test` | Run all Node unit tests. |
 
 ## Authentication setup
@@ -144,6 +145,7 @@ lib/profile/          Server-only profile persistence
 lib/finance/          Financial date, money, and authenticated profile context helpers
 lib/transactions/     Server-only transaction/category logic, filters, and validation rules
 lib/budgets/          Budget validation, filtered SQL aggregation, progress, and status rules
+lib/reports/          Report periods, filters, server-side aggregates, comparisons, and CSV formatting
 lib/env.ts            Validated server environment access
 lib/prisma.ts        Lazy, reusable Prisma client for server code
 prisma/              PostgreSQL schema and migration history, including transaction, category, and budget tables/RLS
@@ -188,9 +190,9 @@ Migration `20261028140000_budgets` adds the budget enums/table, indexes, referen
 
 ## Implemented scope
 
-Implemented: project foundation, Supabase Auth and protected account pages, profile synchronization, transaction/category CRUD and filtering, budget CRUD and progress tracking, and recurring schedules with explicit occurrence recording.
+Implemented: project foundation, Supabase Auth and protected account pages, profile synchronization, transaction/category CRUD and filtering, budget CRUD and progress tracking, recurring schedules with explicit occurrence recording, and transaction-based financial reports.
 
-Deferred: financial accounts, savings goals, debts, recurring budgets, external notifications, advanced reports, and exports.
+Deferred: financial accounts, savings goals, debts, recurring budgets, external notifications, and PDF exports.
 
 ## Phase 5 — Recurring schedules
 
@@ -210,6 +212,16 @@ curl -X POST "$APP_URL/api/cron/recurring" \
 The endpoint returns batch counts only, accepts POST only, compares the bearer token in constant time, and returns 503 if the secret is not configured. Keep the secret in the scheduler's secret store; never use a `NEXT_PUBLIC_` variable. Run `npm run db:status`, `npm run db:deploy`, and `npm run db:status` when applying this and future migrations to a deployment. Run `npm run db:generate` after schema changes; run `npm test` or the focused `npm run test:recurring` for recurrence rules.
 
 No transaction is generated before its scheduled date. Expected future or overdue amounts remain separate from actual income and expenses. The recurring list currently exposes up to 100 recent occurrences per rule and the overview lists up to 25 scheduled items at a time; the batch processor caps each invocation at 500 occurrences across 50 rules.
+
+## Phase 6 — Financial reports
+
+The authenticated **Reports** page at `/dashboard/reports` calculates reports only from the signed-in user's transaction rows. It supports this/previous month, selected month, last 3/6/12 calendar months, this/previous year, selected year, the last 10 years, and custom inclusive dates up to ten years. A selected current year is year-to-date and compared with the matching dates in the previous year; completed years compare with the previous full year. Month views compare with the prior calendar month. Custom comparisons can specify a second inclusive date range; otherwise the comparison uses the immediately preceding equal number of days.
+
+Filters include income/expense type, an owned category, minimum/maximum exact BDT amount, and description/category search. They apply to report totals, trend data, category summaries, largest expense, drill-down, and CSV export. A trend chart groups ranges up to 62 days daily, up to 120 days weekly, and longer ranges monthly. Responsive SVG charts use server-side PostgreSQL aggregates and contain no sample values. Category rows show totals, shares, counts, average transaction amounts, and expense changes. Income breakdown uses the existing income categories.
+
+Summary values use positive `DECIMAL(12,2)` transaction amounts and calculate net cash flow as income minus expenses. Average daily expenses divide by all calendar days in the selected period. Empty comparison baselines are labeled new/no activity instead of showing a fabricated percentage. Uncategorized transactions cannot exist in the current schema because every transaction requires a category. Scheduled recurring occurrences and rules are excluded until recorded as ordinary linked transactions.
+
+Budget context lists up to 50 budgets overlapping the report period. Actuals include expenses in both the report and budget date ranges (plus active category/amount/search filters); when only part of a budget period overlaps, the full budget limit is shown without proration. Overlapping budgets remain separate monitoring views and are never added to financial totals. CSV export includes filtered transaction rows, quotes fields, adds a UTF-8 BOM, neutralizes formula-like user text, and sends `private, no-store` headers. Exports above 100,000 rows are rejected; narrow the period or filters. PDF export is not implemented.
 
 ## Applying the Phase 3 migration
 
@@ -236,11 +248,18 @@ The unit test suite uses Node's built-in test runner and does not require a data
 | Lint | PASS | `npm run lint`. |
 | TypeScript | PASS | `npm run typecheck`. |
 | Prisma schema | PASS | `npm run db:validate` and `npm run db:generate`. |
-| Unit tests | PASS | `npm test`: finance, budget, and recurrence rules including interval/date boundaries. |
+| Unit tests | PASS | `npm test`: 35 finance, budget, recurrence, report date, exact-money, comparison, category, and CSV tests. |
 | Production build | PASS | `npm run build` completed with Next.js 16.4.3 and Cache Components. |
 | Migration application | PASS | `20261028130000_financial_transactions` applied successfully; migration status reports current. |
 | Phase 4 migration | PASS | `20261028140000_budgets` applied successfully; RLS, authenticated SELECT, constraints, indexes, and aggregation SQL were verified against PostgreSQL. |
 | Phase 5 migration | PASS | `20261028150000_recurring_transactions` applied successfully. |
+| Database changes for Phase 6 | PASS | No migration required; reports use existing transactions, categories, and budgets. |
+
+## Manual report verification
+
+After signing in, add these transactions in the selected month: income BDT 10,000 (Salary), expense BDT 1,000 (Food), and expense BDT 2,000 (Housing). The report should show income BDT 10,000, expenses BDT 3,000, net BDT 7,000, and category shares of about 33.33% and 66.66% (rounding may leave a 0.01% difference). Open the summary/category/chart drill-downs and confirm the Transactions page filters. Export CSV and confirm the rows and amounts match. Add an unrecorded recurring occurrence and verify totals stay unchanged; record it and confirm it contributes exactly once. Compare a current month/year and verify the comparison dates; test inclusive custom boundaries and a zero-activity baseline. Reconcile budget actuals with the Budgets page over the overlapping dates.
+
+Database aggregation and authenticated browser/export checks require the configured Supabase session. Pure calculation tests do not require a database. The CSV route caps exports at 100,000 rows and does not include a summary section.
 
 ## Manual recurring schedule verification
 
