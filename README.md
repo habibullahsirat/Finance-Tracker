@@ -1,6 +1,6 @@
 # FinTrack
 
-FinTrack is a personal finance application foundation for tracking income and spending, planning budgets, and working toward financial goals. Phase 2 adds Supabase Auth, secure account/profile pages, and session-aware server rendering. Financial workflows are planned but are not implemented yet.
+FinTrack is a personal finance application for tracking income and spending. Phase 1 established the Next.js and PostgreSQL foundation, Phase 2 added Supabase Auth and protected account pages, and Phase 3 adds transaction and category management with a monthly dashboard.
 
 ## Technology stack
 
@@ -117,6 +117,7 @@ For a fresh development database, Prisma records a new migration in `prisma/migr
 | `npm run db:migrate -- --name <name>` | Create and apply a development migration. Requires database configuration. |
 | `npm run db:deploy` | Apply committed pending migrations without creating a shadow database. |
 | `npm run db:status` | Check migration status. Requires database configuration. |
+| `npm run test:finance` | Run pure unit tests for money and transaction validation rules. |
 
 ## Authentication setup
 
@@ -124,32 +125,36 @@ In Supabase Authentication → URL Configuration, add the callback URL used by t
 
 Configure Supabase email confirmation to match your desired registration policy. The default email sender is intended for evaluation and has low sending limits; set up custom SMTP before production use. Check the email templates and redirect URL allowlist if links return an error. Recovery requests return the same message whether or not an account exists.
 
-Phase 2 supports registration, password login, email confirmation, password recovery, password changes, profile name updates, and sign out. Email is owned by Supabase Auth and is read-only in the profile screen. Passwords must be 12–72 characters. No financial account or transaction data is stored in this phase.
+Phase 2 added registration, password login, email confirmation, password recovery, password changes, profile name updates, and sign out. Email is owned by Supabase Auth and is read-only in the profile screen. Passwords must be 12–72 characters. Phase 3 adds transaction and category persistence.
 
 ## Database security
 
-Migration `20261028120000_profiles_rls` enables Row Level Security on `public.profiles`, removes `anon`/`PUBLIC` access, and permits authenticated users to access only the row whose UUID matches `auth.uid()`. It has been applied to the configured database and verified: RLS is enabled, four owner policies exist, `anon` has no SELECT privilege, and `authenticated` has SELECT privilege subject to policy checks. Prisma server operations connect separately through the configured PostgreSQL connection and are not subject to this client-role policy. Review future committed migrations before running `npm run db:deploy`; do not use `migrate reset` against a project database.
+Migration `20261028120000_profiles_rls` enables Row Level Security on `public.profiles`, removes `anon`/`PUBLIC` access, and permits authenticated users to access only the row whose UUID matches `auth.uid()`. It is applied to the configured database. The Phase 3 migration similarly enables RLS for `categories` and `transactions`, granting authenticated clients owner-filtered SELECT only; `anon` has no access. Both were verified after deployment. Prisma server operations connect separately and are guarded by server-side ownership checks. Review future committed migrations before running `npm run db:deploy`; do not use `migrate reset` against a project database.
 
 ## Project structure
 
 ```text
 app/                 Public pages, authentication routes/actions, dashboard, and styles
-components/           Authentication forms and dashboard controls
+components/           Authentication forms, transaction forms, category management, and dashboard controls
 lib/auth/             Session verification and safe redirect helpers
 lib/supabase/         Browser/server clients and cookie-refresh proxy
 lib/profile/          Server-only profile persistence
+lib/finance/          Financial date, money, and authenticated profile context helpers
+lib/transactions/     Server-only transaction/category logic, filters, and validation rules
 lib/env.ts            Validated server environment access
 lib/prisma.ts        Lazy, reusable Prisma client for server code
-prisma/              PostgreSQL schema and migration history
+prisma/              PostgreSQL schema and migration history, including Phase 3 financial tables/RLS
 generated/prisma/    Generated Prisma Client; not committed
 public/              Static public assets
 ```
 
-## Initial database schema
+## Financial data model
 
-Phase 1 defines one `Profile` model. Its UUID primary key has no generated default because Phase 2 will use the UUID assigned to the actual Supabase Auth user. The model stores an optional full name and creation/update timestamps. It has no password or separate local authentication identity. Prisma does not manage Supabase Auth users, and the profile is not created until a real authenticated user exists.
+`Profile.id` is the Supabase Auth user's UUID. Each profile owns categories and transactions. Transactions store a positive `DECIMAL(12,2)` amount, income/expense type, category, description, and a PostgreSQL `DATE` transaction date. Amounts are entered and displayed in BDT; the app does not perform currency conversion. Date filters and the dashboard's current month use the `Asia/Dhaka` calendar.
 
-Phase 2 will associate the profile's `id` with the authenticated Supabase user's UUID in application logic. The database schema does not create a foreign key into Supabase's `auth` schema.
+Categories have a per-user normalized-name uniqueness rule, type, and color. Built-in categories are seeded on first finance visit per user and cannot be renamed or removed. Custom categories cannot be removed while transactions reference them. A composite foreign key ensures a transaction's category belongs to the same user and has the same income/expense type. Indexes support user-scoped date, type, and category queries.
+
+The additive migration `20261028130000_financial_transactions` creates the enum, tables, constraints, and indexes without changing or dropping existing data. It enables RLS and grants authenticated Data API clients SELECT only, limited to rows where `user_id` matches `auth.uid()`. Writes go through authenticated, owner-checked Server Actions and server-only Prisma. Do not grant client mutation privileges without adding and reviewing matching RLS policies.
 
 ## Security practices
 
@@ -158,7 +163,7 @@ Phase 2 will associate the profile's `id` with the authenticated Supabase user's
 - Store connection strings in ignored local environment files or the deployment's secret store.
 - Do not use `NEXT_PUBLIC_` for database URLs, passwords, or service-role keys.
 - Do not log connection strings. Missing-variable errors name the variable but never reveal its value.
-- The Phase 1 landing page does not collect or display financial data.
+- Financial data is rendered only in authenticated dashboard routes.
 
 ## Troubleshooting
 
@@ -170,25 +175,46 @@ Phase 2 will associate the profile's `id` with the authenticated Supabase user's
 
 ## Implemented scope
 
-Implemented: project foundation, responsive landing page, Prisma/PostgreSQL profile schema, Supabase Auth flows, protected account pages, server-side profile synchronization, and profile Row Level Security migration.
+Implemented: project foundation, Supabase Auth and protected account pages, profile synchronization, transaction and category CRUD, owner-scoped filtering/search/sorting/pagination, current-month income/expense/net/count summary, recent activity, and expense totals by category.
 
-Deferred: financial accounts, transactions, budgets, savings goals, debts, recurring transactions, reports, notifications, and exports.
+Deferred: financial accounts, budgets, savings goals, debts, recurring transactions, reports, notifications, and exports.
 
-## Next development phase
+## Applying the Phase 3 migration
+
+Migration `20261028130000_financial_transactions` was generated, reviewed, and applied successfully to the configured Supabase database. For future databases, apply committed migrations with:
+
+```bash
+npm run db:status
+npm run db:deploy
+npm run db:status
+```
+
+`db:deploy` applies pending migrations and does not require `SHADOW_DATABASE_URL`. Do not use `db:migrate` or reset commands against a production or otherwise unintended database.
 
 ## Validation results
 
+The unit test suite uses Node's built-in test runner and does not require a database. End-to-end UI checks still require a configured Supabase session.
+
 | Check | Result | Details |
 | --- | --- | --- |
-| Lint | PASS | `npm run lint` completed without errors. |
-| TypeScript | PASS | `npm run typecheck` completed without errors. |
-| Prisma validation | PASS | `npm run db:validate` accepted the existing schema. |
-| Prisma generation | PASS | `npm run db:generate` generated Prisma Client 7.10.1. |
+| Lint | PASS | `npm run lint`. |
+| TypeScript | PASS | `npm run typecheck`. |
+| Prisma schema | PASS | `npm run db:validate` and `npm run db:generate`. |
+| Unit tests | PASS | `npm run test:finance`. |
 | Production build | PASS | `npm run build` completed with Next.js 16.4.3. |
-| Database migration / RLS | PASS | `npm run db:deploy` applied the profile RLS migration; `npm run db:status` reports up to date and a read-only check confirmed RLS/policies/grants. |
-| Authentication integration | BLOCKED | Supabase project URL and publishable key are not configured in this workspace, so Auth/email flows could not be exercised end to end. |
+| Migration application | PASS | `20261028130000_financial_transactions` applied successfully; migration status reports current. |
 
-The Prisma schema and initial migration remain unchanged; the new SQL migration adds Data API RLS without changing table structure or data.
+## Manual transaction verification
+
+After signing in:
+
+1. Visit the dashboard and confirm default categories appear without duplicates after refresh.
+2. Create income and expense transactions with valid decimal amounts; try zero, negative, over-precision, and oversized values and confirm they are rejected.
+3. Create same-name categories under different types and users; verify normalization prevents duplicate names only within the same user/type.
+4. Try assigning an expense category to income, editing another user's transaction/category ID, or deleting a category with transactions; each operation must be rejected.
+5. Search, filter by type/category/date/amount, change sort order, and page through results while checking query parameters persist.
+6. Check dashboard totals against transactions dated in the Dhaka calendar month and verify net is income minus expenses.
+7. Verify the Supabase Data API exposes only the signed-in user's rows and does not permit direct client writes.
 
 ## Manual authentication verification
 
@@ -204,6 +230,6 @@ After configuring the Supabase URL/key, email redirects, and applying migrations
 8. Open a valid recovery email link; verify password reset succeeds. Open an expired link or `/reset-password` without recovery context and verify the update is blocked.
 9. Sign out and confirm the app returns to sign in.
 10. After sign out, revisit `/dashboard` directly and confirm protected content stays inaccessible.
-11. After applying the RLS migration, verify `anon` has no profile privileges and authenticated JWTs can only access their own profile row.
+11. Verify `anon` has no profile privileges and authenticated JWTs can only access their own profile row.
 
-These end-to-end checks require a configured Supabase Auth project and email delivery. They cannot be performed with only PostgreSQL connection strings.
+These authentication checks require a configured Supabase Auth project and email delivery. Financial persistence checks additionally require the Phase 3 migration to be applied.
