@@ -1,3 +1,4 @@
+
 const features = [
   {
     number: "01",
@@ -42,7 +43,7 @@ function Brand({ light = false }: { light?: boolean }) {
   );
 }
 
-export default function Home() {
+export default async function Home() {
   return (
     <>
       <header className="site-header" id="top">

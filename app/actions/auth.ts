@@ -9,6 +9,7 @@ import { safeAppPath } from "@/lib/auth/redirects";
 import { createClient } from "@/lib/supabase/server";
 import { ensureProfile, updateProfileName } from "@/lib/profile/service";
 import { isValidEmail, readText, validatePassword } from "@/lib/validation/auth";
+import { validateDisplayName } from "@/lib/validation/profile.mjs";
 
 export type ActionState = { message: string; success?: boolean };
 const failure = (message: string): ActionState => ({ message });
@@ -89,11 +90,13 @@ export async function logoutAction(): Promise<void> {
 export async function updateProfileAction(_state: ActionState, form: FormData): Promise<ActionState> {
   const user = await getCurrentUser();
   if (!user) redirect("/login?next=/dashboard/profile");
-  const name = readText(form, "fullName");
-  if (!name || name.length > 160) return failure("Enter a name up to 160 characters.");
+  const parsed = validateDisplayName(readText(form, "fullName"));
+  if (!parsed.ok) return failure(parsed.message);
   try {
-    await updateProfileName(user.id, name);
+    await updateProfileName(user.id, parsed.value);
     revalidatePath("/dashboard");
+    revalidatePath("/dashboard/settings");
+    revalidatePath("/dashboard/profile");
     return { message: "Profile saved.", success: true };
   } catch {
     return failure("Your profile could not be saved. Please try again.");

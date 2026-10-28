@@ -45,6 +45,8 @@ function refreshFinancePages(transactionId?: string) {
 
 export async function createTransactionAction(_state: FinanceActionState, form: FormData): Promise<FinanceActionState> {
   const user = await requireFinanceUser();
+  const requestKey = text(form, "requestKey");
+  if (!isUuid(requestKey)) return failure("Refresh the form and try again.");
   const parsed = transactionInput(form);
   if (!parsed.ok) return failure(parsed.message);
   const category = await getCategoryForOwner(user.id, parsed.value.categoryId, parsed.value.type);
@@ -54,6 +56,7 @@ export async function createTransactionAction(_state: FinanceActionState, form: 
   try {
     const created = await createTransaction(user.id, {
       ...parsed.value,
+      requestKey,
       type: parsed.value.type as typeof TransactionType.INCOME | typeof TransactionType.EXPENSE,
     });
     transactionId = created.id;

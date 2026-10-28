@@ -141,10 +141,17 @@ export async function createTransaction(userId: string, input: {
   categoryId: string;
   description: string;
   transactionDate: string;
+  requestKey?: string;
 }) {
-  return getPrismaClient().transaction.create({
+  const prisma = getPrismaClient();
+  if (input.requestKey) {
+    const previous = await prisma.transaction.findFirst({ where: { userId, requestKey: input.requestKey }, select: { id: true } });
+    if (previous) return previous;
+  }
+  try { return await prisma.transaction.create({
     data: {
       userId,
+      ...(input.requestKey ? { requestKey: input.requestKey } : {}),
       categoryId: input.categoryId,
       type: input.type,
       amount: new Prisma.Decimal(input.amount),
@@ -152,7 +159,13 @@ export async function createTransaction(userId: string, input: {
       transactionDate: dateOnlyToDatabaseDate(input.transactionDate),
     },
     select: { id: true },
-  });
+  }); } catch (error) {
+    if (input.requestKey && error && typeof error === "object" && "code" in error && error.code === "P2002") {
+      const previous = await prisma.transaction.findFirst({ where: { userId, requestKey: input.requestKey }, select: { id: true } });
+      if (previous) return previous;
+    }
+    throw error;
+  }
 }
 
 export async function getTransactionForOwner(userId: string, transactionId: string) {

@@ -10,12 +10,13 @@ type CategoryOption = { id: string; name: string; type: TransactionType };
 type FormAction = (state: FinanceActionState, form: FormData) => Promise<FinanceActionState>;
 
 export function TransactionForm({
-  action, categories, initial, submitLabel,
+  action, categories, initial, submitLabel, requestKey,
 }: {
   action: FormAction;
   categories: CategoryOption[];
   initial?: { id: string; type: TransactionType; amount: string; categoryId: string; description: string; transactionDate: string };
   submitLabel: string;
+  requestKey?: string;
 }) {
   const [state, formAction, pending] = useActionState(action, { message: "" });
   const [type, setType] = useState<TransactionType>(initial?.type ?? "EXPENSE");
@@ -24,6 +25,7 @@ export function TransactionForm({
 
   return <form action={formAction} className="finance-form">
     {initial?.id && <input type="hidden" name="transactionId" value={initial.id} />}
+    {requestKey && <input type="hidden" name="requestKey" value={requestKey} />}
     <label className="field"><span>Transaction type</span><select name="type" value={type} onChange={(event) => { setType(event.target.value as TransactionType); setCategoryId(""); }}>
       <option value="EXPENSE">Expense</option><option value="INCOME">Income</option>
     </select></label>

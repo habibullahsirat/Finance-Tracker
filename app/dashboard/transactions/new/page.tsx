@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { randomUUID } from "node:crypto";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { createTransactionAction } from "@/app/actions/transactions";
@@ -12,7 +13,7 @@ async function NewTransactionContent() {
   const user = await requireFinanceUser();
   const categories = await listCategories(user.id);
   return <div className="page-content form-page"><p className="eyebrow"><span className="eyebrow-dot" />NEW ACTIVITY</p><h1>Add a transaction</h1><p className="dashboard-intro">Record income or an expense. Amounts are stored in BDT.</p>
-    <section className="settings-card"><TransactionForm action={createTransactionAction} categories={categories} submitLabel="Save transaction" initial={{ type: "EXPENSE", amount: "", categoryId: "", description: "", transactionDate: getTodayDateOnly(), id: "" }} /></section>
+    <section className="settings-card"><TransactionForm action={createTransactionAction} categories={categories} submitLabel="Save transaction" requestKey={randomUUID()} initial={{ type: "EXPENSE", amount: "", categoryId: "", description: "", transactionDate: getTodayDateOnly(), id: "" }} /></section>
     <Link className="back-link" href="/dashboard/transactions">← Back to transactions</Link>
   </div>;
 }

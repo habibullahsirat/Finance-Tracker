@@ -13,10 +13,10 @@ async function ProtectedDashboard({ children }: { children: React.ReactNode }) {
   if (!user) redirect("/login?next=/dashboard");
   return <div className="dashboard-layout">
     <aside className="dashboard-sidebar"><Link className="brand" href="/dashboard"><span className="brand-mark"><span /><span /><span /></span>FinTrack</Link>
-      <p className="sidebar-label">WORKSPACE</p><nav><Link href="/dashboard">Overview</Link><Link href="/dashboard/transactions">Transactions</Link><Link href="/dashboard/reports">Reports</Link><Link href="/dashboard/goals">Savings goals</Link><Link href="/dashboard/recurring">Recurring</Link><Link href="/dashboard/budgets">Budgets</Link><Link href="/dashboard/categories">Categories</Link><Link href="/dashboard/profile">Profile</Link><Link href="/dashboard/security">Security</Link></nav>
+      <p className="sidebar-label">WORKSPACE</p><nav><Link href="/dashboard">Overview</Link><Link href="/dashboard/transactions">Transactions</Link><Link href="/dashboard/reports">Reports</Link><Link href="/dashboard/goals">Savings goals</Link><Link href="/dashboard/recurring">Recurring</Link><Link href="/dashboard/budgets">Budgets</Link><Link href="/dashboard/categories">Categories</Link><Link href="/dashboard/settings">Settings</Link></nav>
       <div className="sidebar-bottom"><span>{user.email ?? "Signed-in account"}</span><LogoutButton /></div>
     </aside>
-    <section className="dashboard-main"><header className="dashboard-top"><span>PERSONAL FINANCE</span><span>PHASE 7</span></header><main>{children}</main></section>
+    <section className="dashboard-main"><header className="dashboard-top"><span>PERSONAL FINANCE</span><span>PHASE 8</span></header><main>{children}</main></section>
   </div>;
 }
 

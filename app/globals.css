@@ -3,6 +3,7 @@
 @import "./recurring.css";
 @import "./reports.css";
 @import "./goals.css";
+@import "./settings.css";
 
 :root {
   --ink: #17352d;

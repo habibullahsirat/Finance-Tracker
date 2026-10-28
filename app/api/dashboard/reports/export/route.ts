@@ -6,11 +6,20 @@ import { getTodayDateOnly, formatDateOnly } from "@/lib/finance/dates";
 import { getAllReportTransactions } from "@/lib/reports/service";
 import { parseReportQuery, type ReportQuery } from "@/lib/reports/validation";
 import { reportCsv } from "@/lib/reports/csv.mjs";
+import { consumeFinancialExportQuota } from "@/lib/exports/rate-limit";
 
 export async function GET(request: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Authentication required." }, { status: 401, headers: { "Cache-Control": "private, no-store" } });
-  await ensureProfile(user);
+  try { await ensureProfile(user); }
+  catch { return NextResponse.json({ error: "Your account data is temporarily unavailable. Please try again shortly." }, { status: 503, headers: { "Cache-Control": "private, no-store" } }); }
+  let quota;
+  try { quota = await consumeFinancialExportQuota(user.id); }
+  catch (error) {
+    console.error("FinTrack export quota check failed", { errorType: error instanceof Error ? error.name : "unknown" });
+    return NextResponse.json({ error: "Exports are temporarily unavailable. Please try again shortly." }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
+  }
+  if (!quota.allowed) return NextResponse.json({ error: "Too many exports were requested. Try again in a few minutes." }, { status: 429, headers: { "Cache-Control": "private, no-store", "Retry-After": String(quota.retry_after) } });
   const url = new URL(request.url);
   const params: ReportQuery = Object.fromEntries(["period", "month", "year", "startDate", "endDate", "type", "category", "minAmount", "maxAmount", "q", "compareStart", "compareEnd"].map((key) => [key, url.searchParams.get(key) ?? undefined]));
   const categories = await listCategories(user.id);

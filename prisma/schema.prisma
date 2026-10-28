@@ -21,6 +21,7 @@ model Profile {
   recurringOccurrences RecurringOccurrence[]
   savingsGoals SavingsGoal[]
   savingsGoalActivities SavingsGoalActivity[]
+  exportRateLimitBuckets ExportRateLimitBucket[]
 
   @@map("profiles")
 }
@@ -125,6 +126,7 @@ model Transaction {
   description     String          @db.VarChar(200)
   transactionDate DateTime        @map("transaction_date") @db.Date
   recurringOccurrenceId String?   @map("recurring_occurrence_id") @db.Uuid
+  requestKey String?       @map("request_key") @db.Uuid
   createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -136,6 +138,7 @@ model Transaction {
   @@index([userId, type, transactionDate], map: "transactions_user_type_date_idx")
   @@index([userId, categoryId, transactionDate], map: "transactions_user_category_date_idx")
   @@unique([userId, recurringOccurrenceId], map: "transactions_user_occurrence_key")
+  @@unique([userId, requestKey], map: "transactions_user_request_key")
   @@map("transactions")
 }
 
@@ -222,4 +225,14 @@ model SavingsGoalActivity {
   @@index([userId, activityDate, type], map: "savings_goal_activity_report_idx")
   @@unique([userId, requestKey], map: "savings_goal_activity_user_request_key")
   @@map("savings_goal_activities")
+}
+
+model ExportRateLimitBucket {
+  userId String @map("user_id") @db.Uuid
+  scope String @db.VarChar(40)
+  windowStart DateTime @map("window_start") @db.Timestamptz(3)
+  hitCount Int @default(0) @map("hit_count")
+  profile Profile @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@id([userId, scope, windowStart], map: "export_rate_limit_buckets_pkey")
+  @@map("export_rate_limit_buckets")
 }
