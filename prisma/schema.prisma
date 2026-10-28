@@ -17,6 +17,8 @@ model Profile {
   transactions Transaction[]
   categories   Category[]
   budgets      Budget[]
+  recurringRules RecurringRule[]
+  recurringOccurrences RecurringOccurrence[]
 
   @@map("profiles")
 }
@@ -36,6 +38,25 @@ enum BudgetPeriodType {
   CUSTOM
 }
 
+enum RecurrenceFrequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+  YEARLY
+}
+enum RecurringRuleStatus {
+  ACTIVE
+  PAUSED
+  COMPLETED
+  CANCELLED
+}
+enum RecurringOccurrenceStatus {
+  SCHEDULED
+  PROCESSED
+  SKIPPED
+  CANCELLED
+}
+
 model Category {
   id             String          @id @default(uuid()) @db.Uuid
   userId         String          @map("user_id") @db.Uuid
@@ -50,6 +71,7 @@ model Category {
   profile      Profile       @relation(fields: [userId], references: [id], onDelete: Restrict)
   transactions Transaction[]
   budgets      Budget[]
+  recurringRules RecurringRule[]
 
   // The three-column key lets Transaction enforce that owner and type match
   // the referenced category at the database level.
@@ -90,14 +112,63 @@ model Transaction {
   amount          Decimal         @db.Decimal(12, 2)
   description     String          @db.VarChar(200)
   transactionDate DateTime        @map("transaction_date") @db.Date
+  recurringOccurrenceId String?   @map("recurring_occurrence_id") @db.Uuid
   createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   profile  Profile  @relation(fields: [userId], references: [id], onDelete: Restrict)
   category Category @relation(fields: [userId, categoryId, type], references: [userId, id, type], onDelete: Restrict)
+  recurringOccurrence RecurringOccurrence? @relation("OccurrenceTransaction", fields: [userId, recurringOccurrenceId], references: [userId, id], onDelete: Restrict)
 
   @@index([userId, transactionDate, createdAt, id], map: "transactions_user_date_created_id_idx")
   @@index([userId, type, transactionDate], map: "transactions_user_type_date_idx")
   @@index([userId, categoryId, transactionDate], map: "transactions_user_category_date_idx")
+  @@unique([userId, recurringOccurrenceId], map: "transactions_user_occurrence_key")
   @@map("transactions")
+}
+
+model RecurringRule {
+  id String @id @default(uuid()) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  name String @db.VarChar(120)
+  type TransactionType
+  amount Decimal @db.Decimal(12, 2)
+  categoryId String @map("category_id") @db.Uuid
+  frequency RecurrenceFrequency
+  interval Int @default(1)
+  startDate DateTime @map("start_date") @db.Date
+  endDate DateTime? @map("end_date") @db.Date
+  maxOccurrences Int? @map("max_occurrences")
+  weeklyDay Int? @map("weekly_day") @db.SmallInt
+  monthlyDay Int? @map("monthly_day") @db.SmallInt
+  endOfMonth Boolean @default(false) @map("end_of_month")
+  status RecurringRuleStatus @default(ACTIVE)
+  nextOccurrenceDate DateTime? @map("next_occurrence_date") @db.Date
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  profile Profile @relation(fields: [userId], references: [id], onDelete: Restrict)
+  category Category @relation(fields: [userId, categoryId, type], references: [userId, id, type], onDelete: Restrict)
+  occurrences RecurringOccurrence[]
+  @@unique([userId, id], map: "recurring_rules_user_id_id_key")
+  @@index([userId, status, nextOccurrenceDate], map: "recurring_rules_due_idx")
+  @@map("recurring_rules")
+}
+
+model RecurringOccurrence {
+  id String @id @default(uuid()) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  recurringRuleId String @map("recurring_rule_id") @db.Uuid
+  scheduledDate DateTime @map("scheduled_date") @db.Date
+  status RecurringOccurrenceStatus @default(SCHEDULED)
+  processedAt DateTime? @map("processed_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  profile Profile @relation(fields: [userId], references: [id], onDelete: Restrict)
+  rule RecurringRule @relation(fields: [userId, recurringRuleId], references: [userId, id], onDelete: Restrict)
+  transaction Transaction? @relation("OccurrenceTransaction")
+  @@unique([recurringRuleId, scheduledDate], map: "recurring_occurrences_rule_date_key")
+  @@unique([userId, id], map: "recurring_occurrences_user_id_id_key")
+  @@index([userId, status, scheduledDate], map: "recurring_occurrences_user_status_date_idx")
+  @@index([userId, recurringRuleId, scheduledDate], map: "recurring_occurrences_rule_date_idx")
+  @@map("recurring_occurrences")
 }

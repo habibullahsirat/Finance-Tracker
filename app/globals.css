@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./budgets.css";
+@import "./recurring.css";
 
 :root {
   --ink: #17352d;

@@ -113,7 +113,7 @@ export async function deleteCategory(userId: string, categoryId: string): Promis
   const prisma = getPrismaClient();
   const category = await prisma.category.findFirst({
     where: { id: categoryId, userId },
-    select: { id: true, isDefault: true, _count: { select: { transactions: true, budgets: true } } },
+    select: { id: true, isDefault: true, _count: { select: { transactions: true, budgets: true, recurringRules: true } } },
   });
   if (!category) return "Category was not found.";
 
@@ -121,6 +121,7 @@ export async function deleteCategory(userId: string, categoryId: string): Promis
     isDefault: category.isDefault,
     transactionCount: category._count.transactions,
     budgetCount: category._count.budgets,
+    recurringRuleCount: category._count.recurringRules,
   });
   if (blocked) return blocked;
 
@@ -253,6 +254,12 @@ export async function updateTransaction(userId: string, transactionId: string, i
 }
 
 export async function deleteTransaction(userId: string, transactionId: string) {
-  const result = await getPrismaClient().transaction.deleteMany({ where: { id: transactionId, userId } });
-  return result.count;
+  return getPrismaClient().$transaction(async (tx) => {
+    const transaction = await tx.transaction.findFirst({ where: { id: transactionId, userId }, select: { recurringOccurrenceId: true } });
+    if (!transaction) return 0;
+    if (transaction.recurringOccurrenceId) {
+      await tx.recurringOccurrence.updateMany({ where: { id: transaction.recurringOccurrenceId, userId, status: "PROCESSED" }, data: { status: "SCHEDULED", processedAt: null } });
+    }
+    return (await tx.transaction.deleteMany({ where: { id: transactionId, userId } })).count;
+  });
 }

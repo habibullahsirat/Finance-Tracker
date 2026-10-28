@@ -38,6 +38,8 @@ function refreshFinancePages(transactionId?: string) {
   revalidatePath("/dashboard/categories");
   revalidatePath("/dashboard/budgets");
   revalidatePath("/dashboard/budgets/[budgetId]", "page");
+  revalidatePath("/dashboard/recurring");
+  revalidatePath("/dashboard/recurring/[ruleId]", "page");
   if (transactionId) revalidatePath(`/dashboard/transactions/${transactionId}`);
 }
 

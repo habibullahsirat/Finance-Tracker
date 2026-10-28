@@ -188,9 +188,28 @@ Migration `20261028140000_budgets` adds the budget enums/table, indexes, referen
 
 ## Implemented scope
 
-Implemented: project foundation, Supabase Auth and protected account pages, profile synchronization, transaction/category CRUD and filtering, budget CRUD and progress tracking, and dashboard financial and budget summaries.
+Implemented: project foundation, Supabase Auth and protected account pages, profile synchronization, transaction/category CRUD and filtering, budget CRUD and progress tracking, and recurring schedules with explicit occurrence recording.
 
-Deferred: financial accounts, savings goals, debts, recurring transactions/budgets, external notifications, advanced reports, and exports.
+Deferred: financial accounts, savings goals, debts, recurring budgets, external notifications, advanced reports, and exports.
+
+## Phase 5 — Recurring schedules
+
+A recurring rule describes expected income or expense. A scheduled occurrence is created for each due date, but it does not enter financial totals. Use **Record paid** or **Record received** to create one linked transaction in the existing ledger. That transaction is included in dashboard totals and expense budget calculations exactly like a manually entered transaction. Deleting the generated transaction returns its occurrence to scheduled so it can be recorded again.
+
+The dashboard's **Recurring** page supports daily, weekly (one selected weekday), monthly, and yearly schedules with intervals, optional inclusive end dates, and optional maximum occurrence counts. Monthly dates clamp to short months while retaining the selected day (January 31 → February 28 → March 31); end-of-month remains end-of-month. Yearly February 29 schedules use February 28 in common years and return to February 29 in leap years. Weekly schedules choose the first matching weekday on or after the start date, then repeat every configured number of weeks.
+
+The occurrence processor creates due rows only. It never records payments automatically. Past-due dates are materialized oldest-first in bounded batches; another run continues from the saved cursor. Skipped occurrences count toward the maximum count. Pausing prevents new occurrences and blocks recording until resumed; resuming catches up from the saved cursor. Cancelling preserves history and cancels still-scheduled rows. Editing the recurrence pattern cancels pending rows and recalculates the cursor from today; already recorded transactions and terminal history are retained. Processing and transaction creation use database transactions, row locks, and unique constraints for retry and concurrency safety. A failed record operation rolls back and leaves the occurrence scheduled for retry.
+
+The repository has **no production scheduler configured**. Users can check due schedules from the Recurring page. To enable automatic due-row preparation, set a server-only `RECURRING_JOB_SECRET` to a random value of at least 32 characters in the deployment environment and configure an external scheduler to POST to `/api/cron/recurring` with `Authorization: Bearer <secret>`. Example:
+
+```sh
+curl -X POST "$APP_URL/api/cron/recurring" \
+  -H "Authorization: Bearer $RECURRING_JOB_SECRET"
+```
+
+The endpoint returns batch counts only, accepts POST only, compares the bearer token in constant time, and returns 503 if the secret is not configured. Keep the secret in the scheduler's secret store; never use a `NEXT_PUBLIC_` variable. Run `npm run db:status`, `npm run db:deploy`, and `npm run db:status` when applying this and future migrations to a deployment. Run `npm run db:generate` after schema changes; run `npm test` or the focused `npm run test:recurring` for recurrence rules.
+
+No transaction is generated before its scheduled date. Expected future or overdue amounts remain separate from actual income and expenses. The recurring list currently exposes up to 100 recent occurrences per rule and the overview lists up to 25 scheduled items at a time; the batch processor caps each invocation at 500 occurrences across 50 rules.
 
 ## Applying the Phase 3 migration
 
@@ -206,6 +225,8 @@ npm run db:status
 
 Phase 4 migration `20261028140000_budgets` was generated, reviewed, and applied successfully to the configured database. `npm run db:status` reports the migration history is current. For a future database, use the same `db:status` → `db:deploy` → `db:status` workflow.
 
+Phase 5 migration `20261028150000_recurring_transactions` adds recurring rules, scheduled occurrences, and an optional transaction-origin link; it was applied to the configured database. Verify with `npm run db:status` before deploying the application.
+
 ## Validation results
 
 The unit test suite uses Node's built-in test runner and does not require a database. End-to-end UI checks still require a configured Supabase session.
@@ -215,10 +236,26 @@ The unit test suite uses Node's built-in test runner and does not require a data
 | Lint | PASS | `npm run lint`. |
 | TypeScript | PASS | `npm run typecheck`. |
 | Prisma schema | PASS | `npm run db:validate` and `npm run db:generate`. |
-| Unit tests | PASS | `npm test`: 18 tests passed, including month/leap-year boundaries, inclusive spending, scope/owner filtering, exact remaining amounts, warning thresholds, and completed-budget overspending. |
-| Production build | PASS | `npm run build` completed with Next.js 16.4.3. |
+| Unit tests | PASS | `npm test`: finance, budget, and recurrence rules including interval/date boundaries. |
+| Production build | PASS | `npm run build` completed with Next.js 16.4.3 and Cache Components. |
 | Migration application | PASS | `20261028130000_financial_transactions` applied successfully; migration status reports current. |
 | Phase 4 migration | PASS | `20261028140000_budgets` applied successfully; RLS, authenticated SELECT, constraints, indexes, and aggregation SQL were verified against PostgreSQL. |
+| Phase 5 migration | PASS | `20261028150000_recurring_transactions` applied successfully. |
+
+## Manual recurring schedule verification
+
+After signing in and applying migrations:
+
+1. Create an expense schedule (for example, BDT 2,500 for a category budgeted this month) with a start date of today. Use **Check due schedules** to materialize it.
+2. Verify the due occurrence is shown as expected and dashboard income/expense totals and budget progress are unchanged.
+3. Record it as paid. Confirm exactly one transaction appears with the rule's amount, category, and scheduled date; verify the expense affects the matching category and overall budgets once.
+4. Repeat **Check due schedules** and the record request; confirm no duplicate transaction can be created for the occurrence.
+5. Try to access another user's rule or occurrence ID and confirm it is not found. Try a category of the wrong type and confirm creation is rejected.
+6. Test pause/resume, skip, cancellation, and edits. Confirm pending occurrences are cancelled on schedule changes, processed transactions remain unchanged, and a paused rule must be resumed before a due occurrence can be recorded.
+7. Use dates at month-end and around February 29 to confirm the documented clamp behavior. Test end dates, maximum count, and past-due catch-up.
+8. Confirm no automatic payment is created by the scheduler endpoint; it only materializes due items. A production scheduler remains a separate deployment setup as described above.
+
+Browser and cross-user checks require an authenticated Supabase session. Database-level concurrent processing is protected by locks and unique constraints, but no external scheduler or multi-worker concurrency environment is configured in this repository.
 
 ## Manual budget verification
 
