@@ -1,231 +1,322 @@
-# FinTrack
+# FinTrack — Personal Finance Management
 
-FinTrack is a personal finance application for tracking income, expenses, budgets, recurring schedules, reports, and savings goals. Phase 1 established the Next.js and PostgreSQL foundation, Phase 2 added Supabase Auth and protected account pages, Phase 3 added transaction and category management, Phase 4 adds budgets, Phase 5 recurring schedules, Phase 6 reporting, and Phase 7 savings goal tracking.
+FinTrack is a personal finance web application for organizing income, expenses, spending limits, expected recurring activity, reports, and savings goals. It is designed for individuals who want a clear record of their finances without connecting a bank account or confusing planned activity with transactions that actually happened.
+
+This repository contains the FinTrack application; the documentation does not imply that it is deployed as a commercial service. Its data model uses one currency (BDT) and the Asia/Dhaka financial calendar.
+
+## Table of contents
+
+- [What FinTrack does](#what-fintrack-does)
+- [Features](#features)
+- [Financial rules and calculations](#financial-rules-and-calculations)
+- [Technology stack](#technology-stack)
+- [Architecture](#architecture)
+- [Project structure](#project-structure)
+- [Prerequisites](#prerequisites)
+- [Environment variables](#environment-variables)
+- [Run FinTrack locally](#run-fintrack-locally)
+- [Commands](#commands)
+- [Routes](#routes)
+- [Database overview](#database-overview)
+- [Security and privacy](#security-and-privacy)
+- [Testing and quality checks](#testing-and-quality-checks)
+- [Troubleshooting](#troubleshooting)
+- [Contributing](#contributing)
+- [Deployment notes](#deployment-notes)
+- [Roadmap and limitations](#roadmap-and-limitations)
+- [License and contact](#license-and-contact)
+
+## What FinTrack does
+
+FinTrack brings manually recorded financial activity and planning into one workspace. Users can categorize income and expenses, compare eligible expenses with budgets, describe future recurring activity, review trends across selected dates, and track savings allocations in an activity ledger.
+
+The distinction between recorded and planned amounts is intentional:
+
+- A recurring schedule is an expectation. It changes financial transaction totals only after the user records a due occurrence.
+- A savings goal is an application-tracked allocation, not a bank account or a verified balance.
+- Budget limits and goal targets are plans, not income or expenses.
+
+FinTrack does not connect to banks, import transactions, move money, convert currencies, or provide financial advice.
+
+## Features
+
+### Accounts and profile
+
+- Email and password registration and sign-in through Supabase Auth.
+- Email confirmation, sign-out, password change, and password recovery.
+- A profile display name synchronized to the authenticated account.
+- Protected dashboard routes and owner-scoped financial data.
+
+### Transactions and categories
+
+- Create, edit, inspect, and delete income and expense transactions.
+- Assign each transaction to an owned category of the matching type.
+- Create and edit custom categories; default categories are provisioned for an account.
+- Search and filter transactions by type, category, dates, amount, and text; sort and paginate the results.
+- Exact decimal money handling and date-only transaction dates.
+
+### Budgets
+
+- Overall spending limits or expense-category limits.
+- Monthly or custom inclusive date periods.
+- Progress, remaining amount, over-limit amount, period status, filters, and pagination.
+- Budgets are separate monitoring views; overlapping limits are not added to transaction totals.
+
+### Recurring schedules
+
+- Daily, weekly, monthly, and yearly expectations with intervals, optional end dates, and optional occurrence limits.
+- Due occurrence preparation, skip/pause/resume/cancel actions, and explicit recording of paid or received activity.
+- Monthly day clamping and end-of-month schedules; leap-day yearly schedules clamp in common years.
+- An optional authenticated-by-secret POST endpoint for an external scheduler. No scheduler is configured in this repository.
+
+### Reports and exports
+
+- Income, expense, net cash-flow, average daily expense, category, and period-comparison summaries.
+- Month, year, rolling-month, last-ten-year, and custom inclusive date ranges, with transaction filters.
+- Responsive SVG trend charts and links from summaries to their underlying transactions.
+- Filtered report CSV export and personal data exports as a versioned JSON archive or individual CSV datasets.
+
+### Savings goals
+
+- Create and edit goals with a target amount and optional target date.
+- Record an initial allocation, later contributions, and withdrawals with an activity history.
+- Pause, resume, complete, reopen, and cancel goals under defined lifecycle rules.
+- Current progress, milestones, required contribution estimates for a target date, and a historical pace estimate when enough activity exists.
+
+### Settings and interface
+
+- Settings for profile, account security, and personal data export.
+- A responsive dashboard navigation, active-route state, mobile menu, visible keyboard focus, and reduced-motion support.
+- Inter and Manrope fonts are self-hosted through Next.js font optimization. The interface uses CSS stylesheets and native HTML controls rather than a third-party component library.
+
+The interface has responsive CSS for mobile, tablet, and desktop. The repository does not include screenshots or automated browser tests, so visual appearance and interactive workflows should be checked in a browser before release.
+
+## Financial rules and calculations
+
+### Transactions and money
+
+- The supported transaction types are `INCOME` and `EXPENSE`; there is no transfer type.
+- Transaction amount input must be positive, contain no more than two fractional digits, and fit `DECIMAL(12,2)` storage (up to ten whole digits and two fractional digits).
+- Amounts are stored as PostgreSQL `DECIMAL(12,2)` and monetary calculations use decimal or integer minor-unit arithmetic rather than binary floating-point sums.
+- Income and expense amounts are both stored as positive values. Type and display sign determine how they are presented or included in totals.
+- Transaction dates are PostgreSQL `DATE` values. Current-day and current-month boundaries use the `Asia/Dhaka` calendar; a date is not shifted based on a browser time zone.
+- Each transaction category must belong to the same user and have the same type as the transaction.
+
+### Dashboard totals
+
+The dashboard shows activity for the current Asia/Dhaka calendar month:
+
+```text
+Net cash flow = recorded income − recorded expenses
+```
+
+It does not display a verified account balance. Recurring rules and unrecorded occurrences are not included. Savings-goal activity is shown separately and does not change income or expense totals.
+
+### Budgets
+
+For a budget period, eligible spend is the sum of the signed-in owner's `EXPENSE` transactions whose transaction date is inside the budget's inclusive dates. For current or future-active budgets, the upper bound is today or the budget end date, whichever comes first. A category budget additionally requires the matching category. Income is excluded.
+
+```text
+Remaining = budget limit − eligible expenses
+Utilization = eligible expenses ÷ budget limit × 100
+Over amount = max(eligible expenses − budget limit, 0)
+```
+
+The displayed utilization is rounded to one decimal place; the progress bar is capped visually at 100%, while the numeric percentage and over amount can reflect overspending. During an active period, spending from 80% through exactly 100% is labeled “Approaching limit”; above 100% is “Exceeded.” Period state (`NOT_STARTED`, active, or `COMPLETED`) is separate from spending state. Overall and category budgets can overlap and remain separate views.
+
+A monthly budget expands to the full calendar month, including leap days. A custom budget requires valid start and end dates, with the end date on or after the start date. The database prevents duplicate overall budgets for the same exact period and duplicate category budgets for the same category and period.
+
+### Recurring schedules
+
+A schedule stores an expected transaction type, positive amount, matching category, frequency, interval, start date, and optional end date or maximum occurrence count. Intervals are from 1 to 365; a maximum occurrence count, when supplied, is from 1 to 10,000.
+
+- Daily and weekly occurrences advance by the configured number of days or weeks.
+- Weekly schedules use one selected weekday, beginning on or after the start date.
+- Monthly schedules use a selected day or end-of-month. A selected day clamps to the last valid day in a shorter month without losing its anchor (for example, day 31 can fall on February 28 and return to March 31).
+- Yearly February 29 schedules use February 28 in common years and return to February 29 in leap years.
+
+Preparing due occurrences creates schedule-history rows only. Recording a due occurrence creates one linked transaction and marks the occurrence processed in one database transaction. A skipped occurrence counts toward the configured maximum. Pausing prevents recording until resumed; cancelling preserves history and cancels pending occurrences. Changes to the recurrence pattern cancel pending occurrences and recalculate the next date. Transactions are never created before their scheduled date.
+
+### Reports
+
+Reports include only the signed-in user's recorded transaction rows. Date filters are inclusive calendar dates. Custom report and comparison ranges are limited to 3,660 days. Supported periods include the current or previous month, a selected month, 3/6/12 rolling calendar months, current or previous year, a selected year, the last ten years, and custom dates. The current year is year-to-date. Default comparisons use the previous calendar month/year or a prior equal-length range; a custom comparison range can also be supplied.
+
+Transaction type, owned category, minimum/maximum amount, and description/category text filters apply to report aggregations and drill-down. Net cash flow is income minus expenses. Average daily expenses divide expenses by every calendar day in the selected range. Trend data groups by day for ranges up to 62 days, by week up to 120 days, and by month for longer ranges. A zero comparison baseline is presented as new activity or no activity rather than a fabricated percentage. Budget context is separate from report totals, and goal activity is reported separately from transactions.
+
+### Savings goals and financial integrity
+
+A goal's current allocation is derived from its activity ledger:
+
+```text
+Goal allocation = sum(contributions) − sum(withdrawals)
+Remaining target = max(target amount − goal allocation, 0)
+Progress = goal allocation ÷ target amount × 100
+```
+
+The progress bar caps at 100%; the displayed percentage can exceed 100%. Contributions and withdrawals are not income or expenses. A withdrawal cannot exceed the current ledger-derived allocation. Activity is retained as history and database rules prevent editing or deleting activity rows. Database transactions and row locks protect balance checks and goal state updates from concurrent operations; request keys make repeated submissions idempotent.
+
+An active goal completes when its allocation reaches its target. Reducing its target below the current allocation can complete it; increasing it above the allocation can return an open goal to active. Paused and cancelled goals cannot accept activity. Withdrawals from a completed goal are allowed and can reopen it if its allocation falls below target. A goal's target date is optional and estimates are descriptive, not guarantees.
+
+When a target date remains and the target is not met, the required daily contribution is the remaining amount divided by remaining calendar days, rounded up to the next cent. Weekly is seven daily amounts; monthly uses an average Gregorian month of `365.2425 ÷ 12` days. Historical pace is available only with at least three activities spanning at least 30 days and a positive net allocation. The app does not verify bank balances, and an allocation may be assigned to more than one goal.
 
 ## Technology stack
 
-| Technology | Version |
-| --- | --- |
-| Next.js | 16.4.3 |
-| React / React DOM | 19.3.0 |
-| TypeScript | 5.9.3 |
-| Tailwind CSS | 4.3.3 |
-| Prisma CLI | 7.10.1 |
-| Prisma Client / PostgreSQL adapter | 7.10.0 |
-| PostgreSQL driver (`pg`) | 8.23.1 |
-| ESLint | 9.39.5 |
-| Node.js | 20.19+, 22.12+, or 24+ (current project was inspected on 24.21.0) |
-| Package manager | npm with the committed `package-lock.json` |
+Versions below are the versions currently resolved by the committed npm lockfile / installed project at the time this README was updated. The manifest may use compatible version ranges for dependencies marked with `*`.
 
-Prisma 7 requires ESM and a driver adapter for direct PostgreSQL connections. The project uses `@prisma/adapter-pg`, the `prisma-client` generator, and `prisma.config.ts`.
+| Technology | Resolved version | Purpose |
+| --- | ---: | --- |
+| Next.js | 16.4.3 | App Router, server rendering, route handlers, Server Actions, and production server. |
+| React / React DOM | 19.3.0 | UI rendering and interactive form components. |
+| TypeScript | 5.9.3* | Static type checking. |
+| Tailwind CSS / PostCSS plugin | 4.3.3* | CSS processing and theme integration; most UI styling is authored in CSS. |
+| Prisma CLI | 7.10.1* | Schema validation, client generation, and PostgreSQL migrations. |
+| Prisma Client / PostgreSQL adapter | 7.10.0* | Typed database access through the `pg` driver adapter. |
+| PostgreSQL driver (`pg`) | 8.23.1* | PostgreSQL connections used by Prisma's adapter. |
+| Supabase JS | 2.118.0* | Supabase Auth client. |
+| Supabase SSR | 0.12.7* | Server/client authentication cookies and session integration. |
+| Node.js test runner | Node built-in | Unit tests in `tests/*.test.mjs`. |
+| ESLint | 9.39.5* | Linting via the Next.js ESLint configuration. |
+
+`*` The exact version is the currently locked/resolved version; `package.json` declares a compatible range for this package.
+
+There is no charting, icon, animation, or component-library dependency. Charts are rendered as SVG; motion and icons use CSS/native markup.
+
+## Architecture
+
+FinTrack uses the Next.js App Router. Pages and database services are primarily server-rendered. Small Client Components handle interactions that need browser state, such as pending form feedback, password visibility, export downloads, and the mobile navigation menu.
+
+A typical transaction write follows this path:
+
+1. A user submits a Server Action-backed form.
+2. The action reads the current Supabase user and validates form data.
+3. The service receives the authenticated user's ID from server code, checks the owned category and applies owner-scoped database operations.
+4. Prisma writes to PostgreSQL; a database uniqueness key makes transaction creation idempotent for repeated form submissions.
+5. The action revalidates relevant pages or redirects to the resulting page.
+
+Supabase Auth provides identity and session verification. The application's financial data is stored in PostgreSQL and accessed by Prisma through `@prisma/adapter-pg`; the app does not use Supabase Data API mutations for financial records. `proxy.ts` refreshes Supabase cookies and adds a per-request Content Security Policy nonce. `lib/auth/session.ts` verifies identity server-side, and protected page/action/service code scopes records to that identity.
+
+Reports, recurring scheduler work, and data exports use Route Handlers. Reusable business rules live in plain JavaScript modules with `.d.mts` declarations where appropriate, allowing the Node test runner to exercise exact calculations without rendering the app.
+
+## Project structure
+
+```text
+fintrack/
+├── app/
+│   ├── actions/                 # Server Actions for auth, budgets, goals, recurring, transactions
+│   ├── api/
+│   │   ├── cron/recurring/      # Optional secret-protected due-occurrence endpoint
+│   │   └── dashboard/           # Authenticated report and personal-data export endpoints
+│   ├── auth/callback/           # Supabase PKCE and email-token callback
+│   ├── dashboard/               # Protected dashboard and finance pages
+│   │   ├── budgets/             # Budget list, detail, create, edit, delete
+│   │   ├── categories/          # Category manager
+│   │   ├── goals/               # Savings goal list, detail, create, edit
+│   │   ├── recurring/           # Recurring rules, occurrences, create, edit
+│   │   ├── reports/             # Reports and SVG charts
+│   │   ├── settings/            # Settings and data export pages
+│   │   └── transactions/        # Transaction list, detail, create, edit, delete
+│   ├── login/                    # Public sign-in page
+├── register/                 # Public registration page
+│   ├── forgot-password/          # Password recovery request
+│   ├── reset-password/           # Verified recovery flow
+│   ├── *.css                    # Global and feature stylesheets
+│   ├── layout.tsx               # Root layout, metadata, self-hosted fonts
+│   └── page.tsx                 # Public landing page
+├── components/                  # Shared auth, dashboard, finance, and settings UI
+├── lib/
+│   ├── auth/                    # Session checks and safe redirects
+│   ├── budgets/                 # Budget validation, queries, calculations, services
+│   ├── exports/                 # Personal data export rules, queries, rate limits
+│   ├── finance/                 # Exact money, date, and finance-user helpers
+│   ├── goals/                   # Savings-goal validation, rules, and service
+│   ├── profile/                 # Profile synchronization and update service
+│   ├── recurring/               # Schedule rules and occurrence services
+│   ├── reports/                 # Report periods, aggregations, CSV generation
+│   ├── security/                # CSP construction
+│   ├── supabase/                # Supabase browser/server clients and proxy helper
+│   ├── transactions/            # Transaction/category rules, queries, services
+│   └── validation/              # Auth and profile validation
+├── prisma/
+│   ├── migrations/              # Committed PostgreSQL migration history
+│   ├── schema.prisma            # Prisma data model
+│   └── migration_lock.toml
+├── tests/                       # Node test-runner suites
+├── generated/prisma/            # Generated Prisma Client (not committed)
+├── public/                      # Static assets
+├── proxy.ts                     # Next.js request/session proxy entry point
+├── prisma.config.ts             # Prisma schema, migration, and DB URL config
+├── next.config.ts               # Next.js and security-header configuration
+├── postcss.config.mjs           # Tailwind/PostCSS setup
+├── package.json / package-lock.json
+├── .env.example                 # Safe environment-variable template
+├── .gitignore
+└── README.md
+```
 
 ## Prerequisites
 
-- Node.js 20.19+, 22.12+, or 24+ and npm.
-- A Supabase project with PostgreSQL before running database migrations or making database queries.
-- No database is needed to run the landing page, validate the schema, or generate Prisma Client.
+- Git.
+- Node.js **20.19+**, **22.12+**, or **24+**. These supported release lines satisfy the Prisma 7 and Next.js runtime constraints represented by the current lockfile. The repository does not pin Node with `.nvmrc` or a `package.json` `engines` field.
+- npm and the committed `package-lock.json`.
+- A Supabase project for authentication and PostgreSQL-backed financial features.
+- A development database role permitted to apply the committed migrations.
 
-## Installation
+A local PostgreSQL installation is not required when using the Supabase database. No database connection is needed to install dependencies or generate Prisma Client.
 
-Clone the repository using its actual remote URL (not available in this project workspace), then enter the project directory:
+## Environment variables
+
+Copy `.env.example` to `.env.local` and fill in the values appropriate for your own Supabase project. Do not share or commit `.env.local`.
+
+| Variable | Required | Exposure | Purpose |
+| --- | --- | --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Yes for Auth | Public | Supabase project URL used by browser and server clients and CSP `connect-src`. HTTPS is required outside localhost. |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Yes for Auth | Public | Supabase publishable key or legacy anon key. Never use a service-role or secret key here. |
+| `DATABASE_URL` | Yes for financial database access | Server-only secret | PostgreSQL runtime connection used by Prisma's `pg` adapter. |
+| `DIRECT_URL` | Yes for Prisma migration/status commands | Server-only secret | Direct PostgreSQL connection used by Prisma CLI. |
+| `SHADOW_DATABASE_URL` | Optional | Server-only secret | Separate shadow database for `prisma migrate dev` if the configured role cannot create a temporary database. Never use the main database as the shadow database. |
+| `APP_URL` | Required in production; optional locally | Public origin, not a credential | Origin used to build email confirmation and password recovery callbacks. Local development defaults to `http://localhost:3000`. Production must use the app's HTTPS origin. |
+| `RECURRING_JOB_SECRET` | Only for an external scheduler | Server-only secret | Bearer credential for `POST /api/cron/recurring`; must be at least 32 characters. No scheduler is configured by this repository. |
+
+`DATABASE_URL`, `DIRECT_URL`, and `SHADOW_DATABASE_URL` must be PostgreSQL connection URLs. Use the Supabase-provided runtime/pooler URL where suitable for the host and a direct connection for Prisma CLI migrations. Keep passwords URL-encoded as required by the connection URL format. `prisma.config.ts` loads `.env.local` and `.env`; Next.js loads `.env.local` during local development.
+
+The `NEXT_PUBLIC_` prefix exposes the Supabase URL and publishable key to the browser. These are intended public configuration values; database URLs, passwords, job secrets, and privileged Supabase keys must remain server-side. `.gitignore` excludes `.env*` and explicitly allows `.env.example`.
+
+## Run FinTrack locally
+
+### 1. Clone and install
+
+The configured Git remote for this project is `https://github.com/habibullahsirat/Finance-Tracker.git`:
 
 ```bash
-git clone <repository-url>
-cd fintrack
-```
-
-Install the locked dependencies:
-
-```bash
+git clone https://github.com/habibullahsirat/Finance-Tracker.git
+cd Finance-Tracker
 npm ci
 ```
 
-The `postinstall` script generates the Prisma Client from the checked-in schema. No database connection is needed for generation.
+`npm ci` installs the versions recorded in `package-lock.json`. Its `postinstall` script generates Prisma Client into `generated/prisma/`.
 
-## Environment setup
+### 2. Configure Supabase and local environment
 
-Copy the example and fill in the values from your Supabase project:
+Create a Supabase project, then copy the safe template:
 
 ```bash
 cp .env.example .env.local
 ```
 
-Set these private server variables in `.env.local`:
+From Supabase project settings, obtain the project URL and publishable key for the two `NEXT_PUBLIC_SUPABASE_*` variables. Copy PostgreSQL connection strings for `DATABASE_URL` and `DIRECT_URL` from the Supabase database connection settings. Keep these private. `APP_URL` can remain `http://localhost:3000` for local development. Set `SHADOW_DATABASE_URL` only if required for development migrations and point it to a separate disposable database. Leave `RECURRING_JOB_SECRET` unset unless you are configuring an external scheduler.
 
-| Variable | Purpose |
-| --- | --- |
-| `DATABASE_URL` | Runtime PostgreSQL connection used by the Prisma adapter. Choose a connection mode appropriate for the deployment. |
-| `DIRECT_URL` | Direct PostgreSQL connection used by Prisma CLI migrations. |
-| `SHADOW_DATABASE_URL` | Optional separate shadow database for `prisma migrate dev` if the database role cannot create temporary databases. |
+In Supabase Authentication URL Configuration, allow the local callback `http://localhost:3000/auth/callback`; add the corresponding HTTPS callback for a deployment. Keep the Site URL consistent with `APP_URL`. Email confirmation and recovery must be configured to redirect to the app callback. Confirm the email templates and allowed redirect URLs if provider links fail.
 
-Set these Supabase Auth variables as well:
+### 3. Validate and apply the database migrations
 
-| Variable | Purpose |
-| --- | --- |
-| `NEXT_PUBLIC_SUPABASE_URL` | Project URL from Supabase Project Settings → API. |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Publishable (`sb_publishable_…`) or legacy anon key. Never use a secret/service-role key. |
-| `APP_URL` | Public app origin for email callbacks; use `http://localhost:3000` locally and your HTTPS deployment origin in production. |
-
-The Prisma config loads `.env.local` and `.env`; the Next.js app also loads these local environment files. `SHADOW_DATABASE_URL` is only needed when the database role cannot create the temporary shadow database used by `prisma migrate dev`. It must point to a separate database from `DIRECT_URL`; never use the same database for both. The example contains empty placeholders so credentials are never fabricated. `.env*` files are ignored by Git, while `.env.example` is intentionally tracked. Never add database credentials, Supabase service-role keys, or other secrets to source control or `NEXT_PUBLIC_` variables.
-
-## Supabase setup
-
-If you do not already have a project, create one in Supabase. In the project dashboard, open the connection dialog and copy the PostgreSQL connection strings for the selected connection mode. Use the direct connection for `DIRECT_URL`, which Prisma uses for migrations. Set `DATABASE_URL` to the application connection. For a serverless deployment, Supabase recommends its transaction pooler; Prisma's transaction-pooler URL must include `pgbouncer=true`. A local persistent Node server can use a direct connection or session pooler depending on network support. Copy the host and username exactly as Supabase provides them, and URL-encode reserved characters in the password. Prisma development migrations require a shadow database. If the configured role cannot create databases, set `SHADOW_DATABASE_URL` to a separately provisioned database; Prisma resets that database during development migrations, so it must never point to the main database.
-
-See the official [Supabase connection guide](https://supabase.com/docs/guides/database/connecting-to-postgres) for current connection modes and where to get their strings, and Prisma's [shadow database guide](https://www.prisma.io/docs/orm/prisma-migrate/understanding-prisma-migrate/shadow-database) for shadow database permissions and setup. Once variables are configured, verify access with:
-
-```bash
-npm run db:status
-```
-
-This checks Prisma migration state against the configured database; it does not change the database.
-
-## Prisma setup
-
-- Schema: `prisma/schema.prisma`
-- Migration history: `prisma/migrations/`
-- Prisma config: `prisma.config.ts`
-- Generated client: `generated/prisma/` (ignored by Git)
-- Server-side initialization: `lib/prisma.ts`
-
-The generated client is created locally and during `npm ci`. These commands can run without a configured database:
+First validate the schema and generate the local client:
 
 ```bash
 npm run db:validate
 npm run db:generate
 ```
 
-To create and apply a development migration after configuring `DIRECT_URL` and `DATABASE_URL`:
-
-```bash
-npm run db:migrate -- --name init
-```
-
-For a fresh development database, Prisma records a new migration in `prisma/migrations/` and applies it. This command is intentionally not a database reset. The initial migration is already committed; use `npm run db:deploy` to apply committed migrations to the configured Supabase database. `migrate deploy` does not require a shadow database. To inspect migration state, use `npm run db:status`.
-
-## Development commands
-
-| Command | Purpose |
-| --- | --- |
-| `npm run dev` | Start the local development server. |
-| `npm run build` | Create a production build. |
-| `npm run start` | Serve the production build. |
-| `npm run lint` | Run ESLint. |
-| `npm run typecheck` | Run strict TypeScript checks without emitting files. |
-| `npm run db:validate` | Validate the Prisma schema. |
-| `npm run db:generate` | Generate Prisma Client. |
-| `npm run db:migrate -- --name <name>` | Create and apply a development migration. Requires database configuration. |
-| `npm run db:deploy` | Apply committed pending migrations without creating a shadow database. |
-| `npm run db:status` | Check migration status. Requires database configuration. |
-| `npm run test:finance` | Run Phase 3 money/transaction tests and category/budget deletion-policy coverage. |
-| `npm run test:budgets` | Run pure budget-period, spending, and status tests. |
-| `npm run test:reports` | Run report period, calculation, comparison, category, and CSV safety tests. |
-| `npm test` | Run all Node unit tests. |
-
-## Authentication setup
-
-In Supabase Authentication → URL Configuration, add the callback URL used by the app (locally `http://localhost:3000/auth/callback`) to allowed redirect URLs. Add the deployed callback URL as well. Set `APP_URL` to the same origin users open in the browser; PKCE recovery links must be opened in that same browser so its verifier cookie is available. Set the Site URL to the production app origin. The `/auth/callback` handler accepts PKCE authorization codes and email `token_hash` links, then sends password recovery to the reset form. If customizing the recovery email template for token-hash verification, use the provided `{{ .RedirectTo }}` value and append `&token_hash={{ .TokenHash }}&type=recovery`; do not replace it with a hard-coded origin. The app uses `getUser()` for server-side identity verification and refreshes cookies in the Next.js 16 `proxy.ts`.
-
-Configure Supabase email confirmation to match your desired registration policy. The default email sender is intended for evaluation and has low sending limits; set up custom SMTP before production use. Check the email templates and redirect URL allowlist if links return an error. Recovery requests return the same message whether or not an account exists.
-
-Phase 2 added registration, password login, email confirmation, password recovery, password changes, profile name updates, and sign out. Email is owned by Supabase Auth and is read-only in the profile screen. Passwords must be 12–72 characters. Phase 3 adds transaction and category persistence.
-
-## Database security
-
-Migration `20261028120000_profiles_rls` enables Row Level Security on `public.profiles`, removes `anon`/`PUBLIC` access, and permits authenticated users to access only the row whose UUID matches `auth.uid()`. It is applied to the configured database. The Phase 3 and Phase 4 migrations similarly enable RLS for financial tables, granting authenticated clients owner-filtered SELECT only; `anon` has no access. Policies and grants were verified after deployment. Prisma server operations connect separately and are guarded by server-side ownership checks. Review future committed migrations before running `npm run db:deploy`; do not use `migrate reset` against a project database.
-
-## Project structure
-
-```text
-app/                 Public pages, authentication/budget/transaction actions, dashboard, and styles
-components/           Authentication forms, transaction/category/budget controls, dashboard widgets
-lib/auth/             Session verification and safe redirect helpers
-lib/supabase/         Browser/server clients and cookie-refresh proxy
-lib/profile/          Server-only profile persistence
-lib/finance/          Financial date, money, and authenticated profile context helpers
-lib/transactions/     Server-only transaction/category logic, filters, and validation rules
-lib/budgets/          Budget validation, filtered SQL aggregation, progress, and status rules
-lib/reports/          Report periods, filters, server-side aggregates, comparisons, and CSV formatting
-lib/env.ts            Validated server environment access
-lib/prisma.ts        Lazy, reusable Prisma client for server code
-prisma/              PostgreSQL schema and migration history, including transaction, category, and budget tables/RLS
-generated/prisma/    Generated Prisma Client; not committed
-public/              Static public assets
-```
-
-## Financial data model
-
-`Profile.id` is the Supabase Auth user's UUID. Each profile owns categories and transactions. Transactions store a positive `DECIMAL(12,2)` amount, income/expense type, category, description, and a PostgreSQL `DATE` transaction date. Amounts are entered and displayed in BDT; the app does not perform currency conversion. Date filters and the dashboard's current month use the `Asia/Dhaka` calendar.
-
-Categories have a per-user normalized-name uniqueness rule, type, and color. Built-in categories are seeded on first finance visit per user and cannot be renamed or removed. Custom categories cannot be removed while transactions reference them. A composite foreign key ensures a transaction's category belongs to the same user and has the same income/expense type. Indexes support user-scoped date, type, and category queries.
-
-The additive migration `20261028130000_financial_transactions` creates the enum, tables, constraints, and indexes without changing or dropping existing data. It enables RLS and grants authenticated Data API clients SELECT only, limited to rows where `user_id` matches `auth.uid()`. Writes go through authenticated, owner-checked Server Actions and server-only Prisma. Do not grant client mutation privileges without adding and reviewing matching RLS policies.
-
-## Budget management
-
-Phase 4 adds an owner-scoped `Budget` model with overall or expense-category scope, monthly or custom inclusive date periods, and exact `DECIMAL(12,2)` limits. A composite owner/category foreign key prevents a budget from referencing another user's category. A database check requires a category exactly when scope is `CATEGORY`; Server Actions additionally verify that it is an expense category. PostgreSQL partial unique indexes allow at most one overall budget per exact period and one category budget per category/exact period, including concurrent requests.
-
-Actual spending is derived from transactions where `type = EXPENSE`, `user_id` matches the budget owner, transaction date falls between inclusive boundaries, and (for category budgets) category ID matches. The dashboard and current-period progress stop at today's Asia/Dhaka date; historical periods use their full end date. Income is excluded. Remaining amount is limit minus spend and may be negative. The percentage is rounded to one decimal for display. For active periods, 80% through exactly 100% is “Approaching limit”; strictly over 100% is “Exceeded”. Period state (not started/active/completed) is displayed separately so completed overspending remains visible. Overall and category budgets may overlap and are separate monitoring views, never summed as independent spend.
-
-Budget lists use one bounded page query with grouped transaction aggregation and an owner-scoped count query, rather than one transaction scan per budget. The dashboard previews up to 50 active budgets; the budget list is paginated. Budget detail shows up to the latest 50 qualifying expenses. Budget, transaction, and category mutations revalidate budget views. Category deletion is blocked while any transaction or budget references the category. Scope and category stay fixed after budget creation; name, limit, and period remain editable. No recurring budgets or external email/SMS/push alerts are implemented.
-
-Migration `20261028140000_budgets` adds the budget enums/table, indexes, referential/check constraints, partial uniqueness indexes, and authenticated owner-read RLS. The migration is additive and preserves existing transaction and category rows.
-
-## Security practices
-
-- Database access stays in server-only code and is initialized lazily through `getPrismaClient()`.
-- Do not import Prisma modules into Client Components.
-- Store connection strings in ignored local environment files or the deployment's secret store.
-- Do not use `NEXT_PUBLIC_` for database URLs, passwords, or service-role keys.
-- Do not log connection strings. Missing-variable errors name the variable but never reveal its value.
-- Financial data is rendered only in authenticated dashboard routes.
-
-## Troubleshooting
-
-- **Missing environment variable:** copy `.env.example` to `.env.local` and set the named value. Static page rendering does not initialize Prisma.
-- **Database connection failure:** copy connection strings from the Supabase project's connection dialog. Check the selected direct/pooler mode, username, port, password URL encoding, network IPv4/IPv6 support, and project availability.
-- **Prisma generation failure:** run `npm ci`, then `npm run db:generate`; confirm Node.js meets the prerequisite range and inspect the first Prisma error.
-- **Migration error:** confirm `DIRECT_URL` is a direct connection, `DATABASE_URL` is configured, the database is reachable, and the database role can create tables and the required shadow database. If it cannot create databases, configure a separate `SHADOW_DATABASE_URL`. Never point it at the main database. Do not reset the main database to resolve a migration error.
-- **TypeScript or build error:** run `npm run typecheck`, `npm run lint`, and `npm run build` separately to locate the failing check.
-
-## Implemented scope
-
-Implemented: project foundation, Supabase Auth and protected account pages, profile synchronization, transaction/category CRUD and filtering, budget CRUD and progress tracking, recurring schedules with explicit occurrence recording, and transaction-based financial reports.
-
-Deferred: financial accounts, savings goals, debts, recurring budgets, external notifications, and PDF exports.
-
-## Phase 5 — Recurring schedules
-
-A recurring rule describes expected income or expense. A scheduled occurrence is created for each due date, but it does not enter financial totals. Use **Record paid** or **Record received** to create one linked transaction in the existing ledger. That transaction is included in dashboard totals and expense budget calculations exactly like a manually entered transaction. Deleting the generated transaction returns its occurrence to scheduled so it can be recorded again.
-
-The dashboard's **Recurring** page supports daily, weekly (one selected weekday), monthly, and yearly schedules with intervals, optional inclusive end dates, and optional maximum occurrence counts. Monthly dates clamp to short months while retaining the selected day (January 31 → February 28 → March 31); end-of-month remains end-of-month. Yearly February 29 schedules use February 28 in common years and return to February 29 in leap years. Weekly schedules choose the first matching weekday on or after the start date, then repeat every configured number of weeks.
-
-The occurrence processor creates due rows only. It never records payments automatically. Past-due dates are materialized oldest-first in bounded batches; another run continues from the saved cursor. Skipped occurrences count toward the maximum count. Pausing prevents new occurrences and blocks recording until resumed; resuming catches up from the saved cursor. Cancelling preserves history and cancels still-scheduled rows. Editing the recurrence pattern cancels pending rows and recalculates the cursor from today; already recorded transactions and terminal history are retained. Processing and transaction creation use database transactions, row locks, and unique constraints for retry and concurrency safety. A failed record operation rolls back and leaves the occurrence scheduled for retry.
-
-The repository has **no production scheduler configured**. Users can check due schedules from the Recurring page. To enable automatic due-row preparation, set a server-only `RECURRING_JOB_SECRET` to a random value of at least 32 characters in the deployment environment and configure an external scheduler to POST to `/api/cron/recurring` with `Authorization: Bearer <secret>`. Example:
-
-```sh
-curl -X POST "$APP_URL/api/cron/recurring" \
-  -H "Authorization: Bearer $RECURRING_JOB_SECRET"
-```
-
-The endpoint returns batch counts only, accepts POST only, compares the bearer token in constant time, and returns 503 if the secret is not configured. Keep the secret in the scheduler's secret store; never use a `NEXT_PUBLIC_` variable. Run `npm run db:status`, `npm run db:deploy`, and `npm run db:status` when applying this and future migrations to a deployment. Run `npm run db:generate` after schema changes; run `npm test` or the focused `npm run test:recurring` for recurrence rules.
-
-No transaction is generated before its scheduled date. Expected future or overdue amounts remain separate from actual income and expenses. The recurring list currently exposes up to 100 recent occurrences per rule and the overview lists up to 25 scheduled items at a time; the batch processor caps each invocation at 500 occurrences across 50 rules.
-
-## Phase 6 — Financial reports
-
-The authenticated **Reports** page at `/dashboard/reports` calculates reports only from the signed-in user's transaction rows. It supports this/previous month, selected month, last 3/6/12 calendar months, this/previous year, selected year, the last 10 years, and custom inclusive dates up to ten years. A selected current year is year-to-date and compared with the matching dates in the previous year; completed years compare with the previous full year. Month views compare with the prior calendar month. Custom comparisons can specify a second inclusive date range; otherwise the comparison uses the immediately preceding equal number of days.
-
-Filters include income/expense type, an owned category, minimum/maximum exact BDT amount, and description/category search. They apply to report totals, trend data, category summaries, largest expense, drill-down, and CSV export. A trend chart groups ranges up to 62 days daily, up to 120 days weekly, and longer ranges monthly. Responsive SVG charts use server-side PostgreSQL aggregates and contain no sample values. Category rows show totals, shares, counts, average transaction amounts, and expense changes. Income breakdown uses the existing income categories.
-
-Summary values use positive `DECIMAL(12,2)` transaction amounts and calculate net cash flow as income minus expenses. Average daily expenses divide by all calendar days in the selected period. Empty comparison baselines are labeled new/no activity instead of showing a fabricated percentage. Uncategorized transactions cannot exist in the current schema because every transaction requires a category. Scheduled recurring occurrences and rules are excluded until recorded as ordinary linked transactions.
-
-Budget context lists up to 50 budgets overlapping the report period. Actuals include expenses in both the report and budget date ranges (plus active category/amount/search filters); when only part of a budget period overlaps, the full budget limit is shown without proration. Overlapping budgets remain separate monitoring views and are never added to financial totals. CSV export includes filtered transaction rows, quotes fields, adds a UTF-8 BOM, neutralizes formula-like user text, and sends `private, no-store` headers. Exports above 100,000 rows are rejected; narrow the period or filters. PDF export is not implemented.
-
-## Applying the Phase 3 migration
-
-Migration `20261028130000_financial_transactions` was generated, reviewed, and applied successfully to the configured Supabase database. For future databases, apply committed migrations with:
+After setting `DIRECT_URL` and `DATABASE_URL`, inspect migration status and apply the committed migration history to the intended development database:
 
 ```bash
 npm run db:status
@@ -233,124 +324,218 @@ npm run db:deploy
 npm run db:status
 ```
 
-`db:deploy` applies pending migrations and does not require `SHADOW_DATABASE_URL`. Do not use `db:migrate` or reset commands against a production or otherwise unintended database.
+`db:deploy` applies committed migrations and does not require a shadow database. These migrations create or update database tables. Confirm the target project and take an appropriate backup before applying migrations to important data. Do not run reset commands against a shared or production database.
 
-Phase 4 migration `20261028140000_budgets` was generated, reviewed, and applied successfully to the configured database. `npm run db:status` reports the migration history is current. For a future database, use the same `db:status` → `db:deploy` → `db:status` workflow.
+### 4. Start the development server
 
-Phase 5 migration `20261028150000_recurring_transactions` adds recurring rules, scheduled occurrences, and an optional transaction-origin link; it was applied to the configured database. Verify with `npm run db:status` before deploying the application.
+```bash
+npm run dev
+```
 
-## Phase 7: Savings goals
+Open [http://localhost:3000](http://localhost:3000). Stop the server with `Ctrl+C` in its terminal. If that port is occupied, use `npm run dev -- --port 3001` and open the printed local URL.
 
-Savings goals are private, owner-scoped plans with BDT targets, optional target dates, lifecycle status, and an append-only activity ledger. Initial saved amounts are recorded as contribution activities. Current allocation is derived from contributions minus withdrawals; neither activity creates income/expense transactions or changes budgets. The application does not verify bank balances, and the same funds may be allocated to more than one goal.
+Register an account, confirm it through the configured email callback if confirmation is enabled, then sign in. Create a category if needed and record a transaction to populate the dashboard. Check both browser and terminal output if a page or database request fails.
 
-Active goals accept contributions and withdrawals. Paused goals accept neither until resumed. Reaching the target completes an active goal automatically; increasing its target above the allocation returns it to active. Withdrawals from completed goals are allowed and reopen the goal if allocation falls below target. Cancelled goals and all activity history remain visible and immutable. Goal status mutations and activities lock the owned goal row; database idempotency keys protect goal creation and activity entries against repeated submissions. Withdrawals cannot exceed the ledger-derived amount, including concurrent requests.
+### 5. Make a production build locally
 
-Progress percentages show the actual ratio, including values above 100%, while progress bars cap visually at 100%. Milestones (25%, 50%, 75%, 100%) describe current progress and may become unmet after a withdrawal. Required rates use remaining calendar days, a seven-day week, and an average Gregorian month of 365.2425 ÷ 12 days. Historical completion estimates require at least three activities spanning 30 days and use net recorded activity; estimates are descriptive and not guarantees. Goal reports use activity dates and keep contributions, withdrawals, net goal activity, and current active allocations separate from transaction income/expenses.
+```bash
+npm run build
+npm run start
+```
 
-Migration `20261028160000_savings_goals` creates the goal and activity ledger with ownership foreign keys, positive-amount constraints, read-only owner RLS, and indexes. `20261028161000_goal_idempotency` adds database-enforced request keys. `20261028162000_immutable_goal_activities` prevents activity updates and deletion at the database level. All Phase 7 migrations are applied to the configured database. For other databases, use the standard `db:status` → `db:deploy` → `db:status` workflow.
+`npm run start` serves the build created by `npm run build`. Set production environment variables and `APP_URL` before starting a deployed instance.
 
-Goal rule and validation tests are included in `npm test`. Authenticated browser workflows and cross-user checks require a configured Supabase session.
+## Commands
 
-## Phase 8: Production hardening, settings, and personal data exports
+| Command | Purpose and effects |
+| --- | --- |
+| `npm ci` | Reproducibly installs locked dependencies and runs the Prisma generation `postinstall` hook. |
+| `npm run dev` | Starts Next.js development mode with Webpack. Use `-- --port <port>` to choose another port. |
+| `npm run build` | Creates an optimized Next.js production build. |
+| `npm run start` | Serves a previously built application. |
+| `npm run lint` | Runs ESLint. |
+| `npm run typecheck` | Runs `tsc --noEmit`; does not emit JavaScript. |
+| `npm test` | Runs all `tests/*.test.mjs` files with Node's built-in test runner. |
+| `npm run test:finance` | Runs finance/money and budget-rule tests. |
+| `npm run test:budgets` | Runs budget service/rule tests. |
+| `npm run test:recurring` | Runs recurring schedule rule tests. |
+| `npm run test:reports` | Runs report period, calculation, and CSV tests. |
+| `npm run db:validate` | Validates `prisma/schema.prisma`; does not apply migrations. |
+| `npm run db:generate` | Generates Prisma Client into `generated/prisma/`; does not apply migrations. |
+| `npm run db:status` | Checks migration state against the configured database. Requires Prisma connection configuration. |
+| `npm run db:deploy` | Applies pending committed migrations to the configured database. This changes database schema. Review target and migration files first. |
+| `npm run db:migrate -- --name <migration_name>` | Development workflow that creates a migration from schema changes and applies it. Requires a development database and may require a separate shadow database. Do not use this for production deployment. |
 
-The Settings area reuses the existing profile-name update and Supabase password-change flows. Supabase remains the source of truth for sign-in email, so email editing is not offered. The product has one currency (BDT) and one financial calendar (Asia/Dhaka); currency conversion, custom time zones, themes, and duplicate preference storage are intentionally not presented. Account deletion is not offered: the current profile/financial foreign-key retention model and absence of a configured Supabase Auth Admin deletion workflow make a one-click delete unsafe. Users can sign out and request account assistance through their Supabase project owner.
+There is no configured seed command, formatter command, database reset command, or dedicated goal/export test script. Savings-goal, export, security-header, and settings rule tests run through `npm test`.
 
-The personal export endpoint `/api/dashboard/settings/export` provides a versioned JSON archive and individual CSV files for categories, transactions, budgets, recurring rules and occurrences, savings goals, and goal activity. Exports derive the owner from the verified Supabase session, select only that user's rows and related labels, omit database ownership IDs, idempotency keys, authentication metadata, tokens, and credentials, and use private no-store responses. JSON preserves BDT amounts as fixed two-decimal strings, calendar dates as `YYYY-MM-DD`, and timestamps in UTC ISO-8601. CSV uses UTF-8 with BOM, RFC-style quote escaping, CRLF rows, and formula-injection protection. The JSON archive has a 50,000 total-record cap; an individual CSV has a 100,000-row cap. This is a user data archive, not a restorable database backup. ZIP and date-filtered archive exports are not implemented; use the existing filtered report CSV when a narrower transaction range is needed.
+## Routes
 
-Exports, including report CSV, are limited to 10 requests per authenticated account in a shared PostgreSQL 15-minute window. Atomic database upserts enforce the quota across application instances; this is not an in-memory limiter. Expired per-user buckets are cleaned as the account exports again. The new migration adds nullable transaction request IDs with a unique owner/request index (recurring-generated transactions remain compatible) and a private rate-limit bucket table with an owner foreign key, check constraints, RLS enabled, and no browser role grants. Prisma uses the configured server-side `DATABASE_URL`; owner filtering is enforced in the DAL/actions and does not assume Supabase RLS protects a privileged server database role. The configured runtime connection was verified as PostgreSQL role `postgres` with `rolbypassrls=true`; Prisma authorization therefore depends on the server-only, authenticated, owner-scoped DAL, not the Data API RLS policies. Before production, provision and verify a dedicated least-privilege runtime role and connection string; do not use the database owner for normal application traffic.
+### Pages
 
-The proxy emits a fresh nonce CSP per request, permits only same-origin scripts plus nonce-authorized Next scripts, permits the configured Supabase origin for auth/network connections, and denies framing and plugin content. Inline styles remain allowed because the existing UI uses React style attributes for category colors; development additionally allows `unsafe-eval` for Next debugging. Standard headers include `nosniff`, strict-origin referrer policy, frame denial, a restrictive permissions policy, and production-only one-year HSTS. Nonce CSP requires request-time rendering, so public pages lose fully static HTML prerendering; verify the production build and any future third-party scripts/styles before adding integrations. The configured `NEXT_PUBLIC_SUPABASE_URL` is used to construct CSP `connect-src`; no additional environment variables are required.
-
-Profile display-name changes are explicitly validated, account pages keep server-side session checks, and every financial action/query continues to derive ownership from the authenticated user. Ordinary transaction creation now uses a per-form UUID request key backed by a unique database constraint; a repeated submission resolves to the already-created transaction. Savings activity retains its existing row locks and idempotency protections. Export queries use repeatable-read snapshots, bounded record counts, one query per dataset rather than N+1 joins, and static filename allowlists.
-
-Production operations still require the owner to configure Supabase redirect URLs and HTTPS `APP_URL`, use secret-managed database credentials, review backups/PITR in Supabase, and configure external error monitoring. This repository does not verify that database backups or external monitoring are enabled, and it does not deploy the application. Apply committed migrations with `npm run db:status`, review SQL, then `npm run db:deploy` and verify status. The Phase 8 migration is `20261028170000_production_readiness`.
-
-## Validation results
-
-The unit test suite uses Node's built-in test runner and does not require a database. End-to-end UI checks still require a configured Supabase session.
-
-| Check | Result | Details |
+| Route | Purpose | Access |
 | --- | --- | --- |
-| Lint | PASS | `npm run lint`. |
-| TypeScript | PASS | `npm run typecheck`. |
-| Prisma schema | PASS | `npm run db:validate` and `npm run db:generate`. |
-| Unit tests | PASS | `npm test`: 35 finance, budget, recurrence, report date, exact-money, comparison, category, and CSV tests. |
-| Production build | PASS | `npm run build` completed with Next.js 16.4.3 and Cache Components. |
-| Migration application | PASS | `20261028130000_financial_transactions` applied successfully; migration status reports current. |
-| Phase 4 migration | PASS | `20261028140000_budgets` applied successfully; RLS, authenticated SELECT, constraints, indexes, and aggregation SQL were verified against PostgreSQL. |
-| Phase 5 migration | PASS | `20261028150000_recurring_transactions` applied successfully. |
-| Database changes for Phase 6 | PASS | No migration required; reports use existing transactions, categories, and budgets. |
+| `/` | Public product landing page. | Public |
+| `/login`, `/register` | Sign-in and registration. | Public; authenticated users are redirected. |
+| `/forgot-password`, `/reset-password` | Request and complete a password reset. | Public request page; reset requires a verified recovery flow. |
+| `/auth/callback` | Completes Supabase PKCE or supported email-token verification and returns to an allowed app path. | Public callback with provider verification material |
+| `/dashboard` | Current-month summary, budgets, recurring expectations, goals, and recent activity. | Authenticated |
+| `/dashboard/transactions` | Searchable/filterable transaction list. | Authenticated |
+| `/dashboard/transactions/new` | Create a transaction. | Authenticated |
+| `/dashboard/transactions/[transactionId]` | Inspect an owned transaction. | Authenticated; ownership checked |
+| `/dashboard/transactions/[transactionId]/edit`, `/delete` | Edit or confirm deletion of an owned transaction. | Authenticated; ownership checked |
+| `/dashboard/categories` | Manage owned transaction categories. | Authenticated |
+| `/dashboard/budgets` | Filtered budget list and spending status. | Authenticated |
+| `/dashboard/budgets/new`, `/dashboard/budgets/[budgetId]`, `/dashboard/budgets/[budgetId]/edit`, `/dashboard/budgets/[budgetId]/delete` | Create, inspect, edit, or confirm deletion of a budget. | Authenticated; ownership checked |
+| `/dashboard/recurring` | Schedules and due occurrences. | Authenticated |
+| `/dashboard/recurring/new`, `/dashboard/recurring/[ruleId]`, `/dashboard/recurring/[ruleId]/edit` | Create, inspect, and edit recurring rules. | Authenticated; ownership checked |
+| `/dashboard/reports` | Financial reports, comparisons, charts, and report CSV link. | Authenticated |
+| `/dashboard/goals` | Filter and view savings goals. | Authenticated |
+| `/dashboard/goals/new`, `/dashboard/goals/[goalId]`, `/dashboard/goals/[goalId]/edit` | Create, inspect, update, and record goal activity. | Authenticated; ownership checked |
+| `/dashboard/profile`, `/dashboard/security`, `/dashboard/settings`, `/dashboard/settings/data` | Profile, password security, preferences information, and exports. | Authenticated |
 
-## Manual report verification
+### Route Handlers
 
-After signing in, add these transactions in the selected month: income BDT 10,000 (Salary), expense BDT 1,000 (Food), and expense BDT 2,000 (Housing). The report should show income BDT 10,000, expenses BDT 3,000, net BDT 7,000, and category shares of about 33.33% and 66.66% (rounding may leave a 0.01% difference). Open the summary/category/chart drill-downs and confirm the Transactions page filters. Export CSV and confirm the rows and amounts match. Add an unrecorded recurring occurrence and verify totals stay unchanged; record it and confirm it contributes exactly once. Compare a current month/year and verify the comparison dates; test inclusive custom boundaries and a zero-activity baseline. Reconcile budget actuals with the Budgets page over the overlapping dates.
+| Endpoint | Method | Purpose and access |
+| --- | --- | --- |
+| `/api/dashboard/reports/export` | `GET` | Downloads filtered report CSV; requires a verified signed-in user. |
+| `/api/dashboard/settings/export` | `GET` | Downloads personal JSON or allowlisted CSV data; requires a verified signed-in user. |
+| `/api/cron/recurring` | `POST` | Prepares due occurrence rows; requires `Authorization: Bearer <RECURRING_JOB_SECRET>`. Returns 503 if no valid secret is configured. |
 
-Database aggregation and authenticated browser/export checks require the configured Supabase session. Pure calculation tests do not require a database. The CSV route caps exports at 100,000 rows and does not include a summary section.
+Server Actions are form mutation handlers, not public URL endpoints. Internal `lib/` services are not public routes.
 
-## Manual recurring schedule verification
+## Database overview
 
-After signing in and applying migrations:
+The app uses PostgreSQL through Prisma. The Prisma schema is `prisma/schema.prisma`; committed SQL migrations live in `prisma/migrations/`. Prisma Client is generated locally to `generated/prisma/` and is not committed.
 
-1. Create an expense schedule (for example, BDT 2,500 for a category budgeted this month) with a start date of today. Use **Check due schedules** to materialize it.
-2. Verify the due occurrence is shown as expected and dashboard income/expense totals and budget progress are unchanged.
-3. Record it as paid. Confirm exactly one transaction appears with the rule's amount, category, and scheduled date; verify the expense affects the matching category and overall budgets once.
-4. Repeat **Check due schedules** and the record request; confirm no duplicate transaction can be created for the occurrence.
-5. Try to access another user's rule or occurrence ID and confirm it is not found. Try a category of the wrong type and confirm creation is rejected.
-6. Test pause/resume, skip, cancellation, and edits. Confirm pending occurrences are cancelled on schedule changes, processed transactions remain unchanged, and a paused rule must be resumed before a due occurrence can be recorded.
-7. Use dates at month-end and around February 29 to confirm the documented clamp behavior. Test end dates, maximum count, and past-due catch-up.
-8. Confirm no automatic payment is created by the scheduler endpoint; it only materializes due items. A production scheduler remains a separate deployment setup as described above.
+Major models and relationships:
 
-Browser and cross-user checks require an authenticated Supabase session. Database-level concurrent processing is protected by locks and unique constraints, but no external scheduler or multi-worker concurrency environment is configured in this repository.
+- `Profile` is keyed by the Supabase Auth user UUID and owns a user's finance data.
+- `Category` belongs to a profile and is referenced by transactions, category budgets, and recurring rules.
+- `Transaction` belongs to a profile and category; a recorded recurring occurrence can be linked to one transaction.
+- `Budget` belongs to a profile and can optionally refer to a category.
+- `RecurringRule` belongs to a profile and category and has many `RecurringOccurrence` history rows.
+- `SavingsGoal` belongs to a profile and has `SavingsGoalActivity` ledger rows.
+- `ExportRateLimitBucket` stores per-account counters for shared export throttling.
 
-## Manual budget verification
+```mermaid
+erDiagram
+    PROFILE ||--o{ CATEGORY : owns
+    PROFILE ||--o{ TRANSACTION : records
+    PROFILE ||--o{ BUDGET : plans
+    PROFILE ||--o{ RECURRING_RULE : schedules
+    PROFILE ||--o{ RECURRING_OCCURRENCE : tracks
+    PROFILE ||--o{ SAVINGS_GOAL : plans
+    PROFILE ||--o{ SAVINGS_GOAL_ACTIVITY : records
+    PROFILE ||--o{ EXPORT_RATE_LIMIT_BUCKET : limits
+    CATEGORY ||--o{ TRANSACTION : classifies
+    CATEGORY o|--o{ BUDGET : scopes
+    CATEGORY ||--o{ RECURRING_RULE : classifies
+    RECURRING_RULE ||--o{ RECURRING_OCCURRENCE : generates
+    RECURRING_OCCURRENCE o|--o| TRANSACTION : records_as
+    SAVINGS_GOAL ||--o{ SAVINGS_GOAL_ACTIVITY : records
+```
 
-After signing in:
+The diagram shows the primary product relationships, not every index, enum, constraint, or database policy. PostgreSQL constraints enforce amount/date/category relationships, idempotency keys, and owner-consistent foreign keys. Migration history is append-only; do not edit an already-applied migration to change a deployed schema.
 
-1. Create an overall monthly budget and a category monthly budget for the same month; confirm both are allowed and are not added together.
-2. Try creating a duplicate overall period and duplicate category/period; confirm the app reports a conflict, including when submissions race.
-3. Create custom periods and test the inclusive first/last dates; reject invalid ranges, amounts, and malformed categories.
-4. Record expenses and income inside/outside a budget period; verify only owned expenses within the period are counted and category budgets match only their selected category.
-5. Edit, delete, reassign, or change the date/type of a transaction and verify the dashboard and budget detail recalculate.
-6. Test 79.9%, 80%, exactly 100%, and over 100%; confirm status and remaining/over amounts, including on completed historical periods.
-7. Create future and past monthly budgets (including February/leap-year periods); verify not-started/completed labels and historical totals.
-8. Filter and paginate budgets by scope, period, category, status, and month. Attempt to open or mutate a different user's budget ID.
-9. Confirm a category with a budget cannot be deleted, and deleting a budget leaves transactions intact.
-10. Review the dashboard and budget forms/list/detail at mobile, tablet, and desktop widths; verify keyboard operation and readable status text.
+The migration sequence currently includes project initialization, profiles/RLS, transactions/categories, budgets, recurring schedules, savings goals, goal idempotency, immutable goal activities, and production-readiness/export throttling. Run `npm run db:status` to check the target database; do not assume a different developer's database has these migrations applied.
 
-## Manual transaction verification
+Useful implementation references: [Prisma schema](prisma/schema.prisma), [migration history](prisma/migrations/), [Server Actions](app/actions/), [authentication/session helpers](lib/auth/), [environment template](.env.example), and [unit tests](tests/).
 
-After signing in:
+## Security and privacy
 
-1. Visit the dashboard and confirm default categories appear without duplicates after refresh.
-2. Create income and expense transactions with valid decimal amounts; try zero, negative, over-precision, and oversized values and confirm they are rejected.
-3. Create same-name categories under different types and users; verify normalization prevents duplicate names only within the same user/type.
-4. Try assigning an expense category to income, editing another user's transaction/category ID, or deleting a category with transactions; each operation must be rejected.
-5. Search, filter by type/category/date/amount, change sort order, and page through results while checking query parameters persist.
-6. Check dashboard totals against transactions dated in the Dhaka calendar month and verify net is income minus expenses.
-7. Verify the Supabase Data API exposes only the signed-in user's rows and does not permit direct client writes.
+- Supabase Auth sessions use PKCE cookies managed by `@supabase/ssr`; server identity checks use Supabase's verified user API.
+- Protected pages and mutations require an authenticated user. Services receive the user ID from server-side auth and use owner-scoped queries; user IDs supplied in forms are not treated as authorization.
+- Validation is applied in server actions and service rules. Database foreign keys, unique constraints, and row locks protect key ownership, duplicate submission, and concurrent financial activity rules.
+- Database URLs and scheduler credentials are server-only. Public Supabase configuration uses a publishable or anon key, never a privileged key.
+- Migrations configure row-level security and grants for Supabase Data API access: profiles have owner-scoped policies, while financial tables grant authenticated clients read access only. Financial writes go through the server. The application uses Prisma over a separate PostgreSQL connection; its queries explicitly scope by owner and do not assume RLS is a second authorization layer for a privileged database role. Use a least-privileged runtime database role when deploying.
+- A per-request nonce-based CSP and standard headers are configured. Production adds HSTS. The CSP currently permits inline styles because category colors are rendered with style attributes; dev allows `unsafe-eval` for framework tooling.
+- Personal exports are authenticated, owner-scoped, sent with private no-store headers, and rate-limited to 10 requests per account per 15-minute window across report and personal-data exports. JSON archives are limited to 50,000 total rows; a CSV dataset is limited to 100,000 rows. CSV values are escaped and formula-like values neutralized.
+- Email address changes and account deletion are not implemented. Supabase remains the source of truth for login email; deletion needs a deliberate Auth Admin and data-retention workflow.
 
-## Manual authentication verification
+This documentation does not claim a security audit, regulatory compliance, or a deployed production environment. Never commit `.env.local`, credentials, tokens, database URLs, or real financial data. Do not paste secrets into issues or logs.
 
-After configuring the Supabase URL/key, email redirects, and applying migrations:
+## Testing and quality checks
 
-1. Register with a new email; verify field validation, password confirmation, and the confirmation-pending response.
-2. Verify the confirmation email arrives, then open its link; confirm the callback signs in and creates one profile row with the Auth UUID.
-3. Sign in with correct and incorrect credentials; verify success and safe error feedback.
-4. Visit `/dashboard` signed out; verify redirection to sign in. Try an external `next` value and verify it cannot leave FinTrack.
-5. Update the profile name; verify it persists after reload and the Auth email remains read-only.
-6. Change the password with correct and incorrect current passwords; verify success feedback and rejection of the incorrect password.
-7. Request recovery links for known and unknown emails; confirm the response is identical.
-8. Open a valid recovery email link; verify password reset succeeds. Open an expired link or `/reset-password` without recovery context and verify the update is blocked.
-9. Sign out and confirm the app returns to sign in.
-10. After sign out, revisit `/dashboard` directly and confirm protected content stays inaccessible.
-11. Verify `anon` has no profile privileges and authenticated JWTs can only access their own profile row.
+Tests use Node's built-in `node:test` runner. They cover exact-money and date rules, transaction/category policies, budget behavior, recurrence dates, report periods and comparisons, CSV safety, savings-goal ledger rules, export request handling, CSP helpers, and profile validation. They do not constitute end-to-end browser or authenticated database integration tests.
 
-These authentication checks require a configured Supabase Auth project and email delivery. Financial persistence checks additionally require the Phase 3 migration to be applied.
+Run the standard checks:
 
-## Phase 9 — UI and accessibility foundations
+```bash
+npm run typecheck
+npm run lint
+npm test
+npm run build
+```
 
-The visual system uses a light financial workspace canvas, navy application navigation, blue primary actions, and teal/red semantic financial indicators. Shared tokens and presentation rules live in `app/premium.css`; route styles continue to live with the existing global, budget, recurring, reports, goals, and settings stylesheets. Inter and Manrope are loaded through `next/font` and self-hosted by the production build.
+The tests are self-contained and do not require a database or authenticated Supabase session. Live authentication, multi-user isolation, email delivery, exports against real rows, and database mutation workflows require a configured Supabase project and should be verified separately before release.
 
-The workspace navigation keeps its existing destinations and shows active-route state. At mobile widths it collapses into an accessible menu button with Escape dismissal and keyboard focus restoration. Shared surfaces, forms, tables, filters, badges, and empty states now use consistent spacing, focus, border, and reduced-motion behavior. The marketing preview is explicitly labeled illustrative and no longer claims finance tracking is a future feature.
+## Troubleshooting
 
-No database, financial calculation, authentication, form field, API contract, URL, or server-action behavior was changed for the visual refresh. Responsive CSS targets narrow mobile, tablet, and desktop widths, but this environment did not produce browser screenshots; inspect authenticated finance screens and the mobile menu in a browser before release.
+### Missing Supabase configuration
+
+Copy `.env.example` to `.env.local` and fill in `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Use the publishable or legacy anon key, not a service-role/secret key. Restart the dev server after changing environment variables.
+
+### Database connection or migration error
+
+Check that `DATABASE_URL` is the runtime PostgreSQL URL and `DIRECT_URL` is a direct PostgreSQL URL reachable by Prisma CLI. Verify the host, port, username, password URL encoding, network access, and database availability without sharing the URL. `npm run db:status` checks the configured database; `npm run db:deploy` applies committed migrations. If `prisma migrate dev` cannot create a shadow database, configure `SHADOW_DATABASE_URL` to a separate disposable database, never the primary database.
+
+### Prisma Client cannot be imported
+
+Run `npm run db:generate`. `npm ci` also runs client generation via `postinstall`. Generated code is under the ignored `generated/prisma/` directory.
+
+### Auth confirmation or password recovery link fails
+
+Check Supabase Authentication URL Configuration. The app origin in `APP_URL` must match the origin where the browser opens the link, and the matching `/auth/callback` URL must be on the allowed redirect list. Email templates must preserve the Supabase redirect/token parameters. Recovery can require opening the link in the same browser that requested it because the flow uses a PKCE verifier cookie.
+
+### Port is already in use
+
+Start with another port: `npm run dev -- --port 3001`. Use the URL printed by Next.js.
+
+### Production build or type errors
+
+Run `npm run typecheck`, `npm run lint`, and `npm run build` separately and inspect the first error in the terminal output. Do not disable checks or reset the database to work around an application error.
+
+## Contributing
+
+Contributions should preserve financial integrity, authenticated ownership checks, and existing data semantics.
+
+1. Fork or clone the repository and create a focused branch.
+2. Install dependencies and configure a separate development Supabase project/database.
+3. Make a narrowly scoped change; add or update rule tests for financial behavior.
+4. Run type-checking, lint, tests, and a production build.
+5. Review the diff for secrets, generated output, and unrelated changes.
+6. Update this README when behavior, setup, environment variables, or commands change.
+7. Open a pull request describing the change and the checks actually run.
+
+Example branch and review commands:
+
+```bash
+git checkout -b feature/your-change
+git status
+git diff
+```
+
+No separate formatter or formal contribution policy is configured in the repository.
+
+## Deployment notes
+
+The repository contains a Next.js production build/start workflow, but no Dockerfile, hosting-provider configuration, or CI/CD workflow. A Node.js host that supports the Next.js server is required; a specific vendor is not prescribed.
+
+Before deployment:
+
+1. Create a production Supabase project and configure HTTPS callback/redirect URLs.
+2. Set the environment variables in the host's secret/configuration manager. Use a least-privileged PostgreSQL runtime role for `DATABASE_URL`; do not expose `DATABASE_URL`, `DIRECT_URL`, or `RECURRING_JOB_SECRET` to the browser.
+3. Back up the database and apply committed migrations using `npm run db:status`, review the migration set, `npm run db:deploy`, then `npm run db:status` again.
+4. Build and start with `npm run build` and `npm run start` (or the host's equivalent Next.js server workflow).
+5. Verify authentication callbacks, protected routes, owner isolation, transaction and goal workflows, email delivery, exports, and response headers in the deployed environment.
+6. Configure external monitoring and backups/PITR with the chosen provider. This repository does not configure or verify either service.
+
+The per-request nonce CSP means route HTML and script tags must remain compatible with the response nonce. Review any future third-party scripts, styles, or integrations against that policy. An optional scheduler can POST to `/api/cron/recurring` with a server-held `RECURRING_JOB_SECRET` of at least 32 characters; the repository does not configure a scheduler or guarantee when it runs.
+
+## Roadmap and limitations
+
+No verified product roadmap is configured. Potential future work, not current capabilities, could include additional currencies, import workflows, account deletion with retention handling, or browser-level end-to-end tests. FinTrack currently has no bank integration, transaction import, transfer type, PDF export, recurring budget, external alert service, or user-selectable time zone/currency.
+
+## License and contact
+
+No `LICENSE` file is present in the repository, so the project does not currently specify a license. Do not assume that public visibility grants reuse rights. The configured repository remote is [Finance-Tracker](https://github.com/habibullahsirat/Finance-Tracker). No maintainer email or separate support channel is configured here; use the repository's issue or discussion features if they are enabled.
