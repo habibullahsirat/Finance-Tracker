@@ -10,6 +10,7 @@ import { getTodayDateOnly } from "@/lib/finance/dates";
 import { listCurrentBudgets } from "@/lib/budgets/service";
 import { BudgetProgress } from "@/components/budgets/budget-progress";
 import { getDueOccurrences, listRecurringRules } from "@/lib/recurring/service";
+import { getGoalDashboard } from "@/lib/goals/service";
 
 async function DashboardContent({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   // This page verifies a Supabase session and reads profile data, so it belongs
@@ -18,7 +19,7 @@ async function DashboardContent({ searchParams }: { searchParams: Promise<{ erro
   const user = await getCurrentUser();
   if (!user) return null;
   const today = getTodayDateOnly();
-  const [profile, summary, currentBudgets, dueOccurrences, recurringRules] = await Promise.all([ensureProfile(user), getDashboardSummary(user.id), listCurrentBudgets(user.id, today), getDueOccurrences(user.id, 3), listRecurringRules(user.id)]);
+  const [profile, summary, currentBudgets, dueOccurrences, recurringRules, goalSummary] = await Promise.all([ensureProfile(user), getDashboardSummary(user.id), listCurrentBudgets(user.id, today), getDueOccurrences(user.id, 3), listRecurringRules(user.id), getGoalDashboard(user.id)]);
   const query = await searchParams;
   return <div className="page-content"><p className="eyebrow"><span className="eyebrow-dot" />YOUR WORKSPACE</p><h1>Good to see you{profile.fullName ? `, ${profile.fullName}` : ""}.</h1>
     <p className="dashboard-intro">Here is your financial activity for {summary.period.label}. Amounts are shown in BDT; no currency conversion is applied.</p>
@@ -30,6 +31,7 @@ async function DashboardContent({ searchParams }: { searchParams: Promise<{ erro
       <article className="summary-card"><span>Net cash flow</span><strong className={summary.net.startsWith("-") ? "expense-text" : "income-text"}>{formatBdt(summary.net)}</strong><small>Income minus expenses</small></article>
       <article className="summary-card"><span>Transactions</span><strong>{summary.count}</strong><small>{summary.period.label}</small></article>
     </section>
+    <section className="dashboard-budget-section goal-dashboard"><div className="widget-heading"><div><span className="summary-label">SAVINGS ALLOCATIONS</span><h2>Goal progress</h2></div><div className="dashboard-budget-links"><Link href="/dashboard/goals">All goals →</Link><Link href="/dashboard/goals/new">New goal ＋</Link></div></div><p className="goal-disclaimer">{goalSummary.count} active goals · {formatBdt(goalSummary.allocated)} currently allocated toward {formatBdt(goalSummary.target)} in targets. Allocations are not verified bank balances and are separate from income, expenses, and budgets.</p>{goalSummary.count===0?<p className="muted-empty">No active savings goals yet.</p>:<div className="goal-dashboard-grid">{goalSummary.goals.map((goal)=><Link href={`/dashboard/goals/${goal.id}`} className="goal-dashboard-row" key={goal.id}><span><strong>{goal.name}</strong><small>{goal.percent}% · {formatBdt(goal.savedAmount)} of {formatBdt(goal.targetAmount)}</small></span><progress max="100" value={goal.barPercent}/></Link>)}</div>}</section>
     <section className="dashboard-budget-section"><div className="widget-heading"><div><span className="summary-label">BUDGET PROGRESS</span><h2>Current spending limits</h2></div><div className="dashboard-budget-links"><Link href="/dashboard/budgets">All budgets →</Link><Link href="/dashboard/budgets/new">Create budget ＋</Link></div></div>
       {!currentBudgets.rows.length ? <div className="budget-empty-inline"><p>No budgets cover today. Create a monthly or custom spending limit to track expenses.</p><Link className="button button-small" href="/dashboard/budgets/new">Create a budget</Link></div> : <div className="dashboard-budget-grid">{currentBudgets.rows.map((budget) => <article className="dashboard-budget-card" key={budget.id}><div><Link href={`/dashboard/budgets/${budget.id}`}><strong>{budget.name}</strong></Link><small>{budget.scope === "OVERALL" ? "All expense categories" : budget.category?.name} · {budget.startDate} – {budget.endDate}</small></div><BudgetProgress budget={budget} />{budget.spendingStatus !== "ON_TRACK" && <p className={`budget-alert ${budget.spendingStatus === "EXCEEDED" ? "alert-exceeded" : budget.spendingStatus === "APPROACHING_LIMIT" ? "alert-approaching" : ""}`} role="status">{budget.spendingStatus === "EXCEEDED" ? `Overspending by ${formatBdt(budget.overAmount)}.` : budget.spendingStatus === "APPROACHING_LIMIT" ? "Approaching this spending limit." : "Budget period has not started."}</p>}</article>)}</div>}
     </section>

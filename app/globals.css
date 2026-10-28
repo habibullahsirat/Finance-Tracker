@@ -2,6 +2,7 @@
 @import "./budgets.css";
 @import "./recurring.css";
 @import "./reports.css";
+@import "./goals.css";
 
 :root {
   --ink: #17352d;

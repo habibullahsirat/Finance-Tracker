@@ -1,6 +1,6 @@
 # FinTrack
 
-FinTrack is a personal finance application for tracking income, expenses, and spending plans. Phase 1 established the Next.js and PostgreSQL foundation, Phase 2 added Supabase Auth and protected account pages, Phase 3 added transaction and category management, and Phase 4 adds budgets with real transaction-based progress.
+FinTrack is a personal finance application for tracking income, expenses, budgets, recurring schedules, reports, and savings goals. Phase 1 established the Next.js and PostgreSQL foundation, Phase 2 added Supabase Auth and protected account pages, Phase 3 added transaction and category management, Phase 4 adds budgets, Phase 5 recurring schedules, Phase 6 reporting, and Phase 7 savings goal tracking.
 
 ## Technology stack
 
@@ -238,6 +238,18 @@ npm run db:status
 Phase 4 migration `20261028140000_budgets` was generated, reviewed, and applied successfully to the configured database. `npm run db:status` reports the migration history is current. For a future database, use the same `db:status` → `db:deploy` → `db:status` workflow.
 
 Phase 5 migration `20261028150000_recurring_transactions` adds recurring rules, scheduled occurrences, and an optional transaction-origin link; it was applied to the configured database. Verify with `npm run db:status` before deploying the application.
+
+## Phase 7: Savings goals
+
+Savings goals are private, owner-scoped plans with BDT targets, optional target dates, lifecycle status, and an append-only activity ledger. Initial saved amounts are recorded as contribution activities. Current allocation is derived from contributions minus withdrawals; neither activity creates income/expense transactions or changes budgets. The application does not verify bank balances, and the same funds may be allocated to more than one goal.
+
+Active goals accept contributions and withdrawals. Paused goals accept neither until resumed. Reaching the target completes an active goal automatically; increasing its target above the allocation returns it to active. Withdrawals from completed goals are allowed and reopen the goal if allocation falls below target. Cancelled goals and all activity history remain visible and immutable. Goal status mutations and activities lock the owned goal row; database idempotency keys protect goal creation and activity entries against repeated submissions. Withdrawals cannot exceed the ledger-derived amount, including concurrent requests.
+
+Progress percentages show the actual ratio, including values above 100%, while progress bars cap visually at 100%. Milestones (25%, 50%, 75%, 100%) describe current progress and may become unmet after a withdrawal. Required rates use remaining calendar days, a seven-day week, and an average Gregorian month of 365.2425 ÷ 12 days. Historical completion estimates require at least three activities spanning 30 days and use net recorded activity; estimates are descriptive and not guarantees. Goal reports use activity dates and keep contributions, withdrawals, net goal activity, and current active allocations separate from transaction income/expenses.
+
+Migration `20261028160000_savings_goals` creates the goal and activity ledger with ownership foreign keys, positive-amount constraints, read-only owner RLS, and indexes. `20261028161000_goal_idempotency` adds database-enforced request keys. `20261028162000_immutable_goal_activities` prevents activity updates and deletion at the database level. All Phase 7 migrations are applied to the configured database. For other databases, use the standard `db:status` → `db:deploy` → `db:status` workflow.
+
+Goal rule and validation tests are included in `npm test`. Authenticated browser workflows and cross-user checks require a configured Supabase session.
 
 ## Validation results
 

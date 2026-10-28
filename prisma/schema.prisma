@@ -19,6 +19,8 @@ model Profile {
   budgets      Budget[]
   recurringRules RecurringRule[]
   recurringOccurrences RecurringOccurrence[]
+  savingsGoals SavingsGoal[]
+  savingsGoalActivities SavingsGoalActivity[]
 
   @@map("profiles")
 }
@@ -55,6 +57,16 @@ enum RecurringOccurrenceStatus {
   PROCESSED
   SKIPPED
   CANCELLED
+}
+enum SavingsGoalStatus {
+  ACTIVE
+  PAUSED
+  COMPLETED
+  CANCELLED
+}
+enum SavingsGoalActivityType {
+  CONTRIBUTION
+  WITHDRAWAL
 }
 
 model Category {
@@ -171,4 +183,43 @@ model RecurringOccurrence {
   @@index([userId, status, scheduledDate], map: "recurring_occurrences_user_status_date_idx")
   @@index([userId, recurringRuleId, scheduledDate], map: "recurring_occurrences_rule_date_idx")
   @@map("recurring_occurrences")
+}
+
+model SavingsGoal {
+  id String @id @default(uuid()) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  name String @db.VarChar(100)
+  description String? @db.VarChar(500)
+  targetAmount Decimal @map("target_amount") @db.Decimal(12, 2)
+  targetDate DateTime? @map("target_date") @db.Date
+  status SavingsGoalStatus @default(ACTIVE)
+  requestKey String @map("request_key") @db.Uuid
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(3)
+  cancelledAt DateTime? @map("cancelled_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  profile Profile @relation(fields: [userId], references: [id], onDelete: Restrict)
+  activities SavingsGoalActivity[]
+  @@unique([userId, id], map: "savings_goals_user_id_id_key")
+  @@unique([userId, requestKey], map: "savings_goals_user_request_key")
+  @@index([userId, status, targetDate], map: "savings_goals_user_status_date_idx")
+  @@map("savings_goals")
+}
+
+model SavingsGoalActivity {
+  id String @id @default(uuid()) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  goalId String @map("goal_id") @db.Uuid
+  type SavingsGoalActivityType
+  amount Decimal @db.Decimal(12, 2)
+  activityDate DateTime @map("activity_date") @db.Date
+  note String? @db.VarChar(240)
+  requestKey String @map("request_key") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  profile Profile @relation(fields: [userId], references: [id], onDelete: Restrict)
+  goal SavingsGoal @relation(fields: [userId, goalId], references: [userId, id], onDelete: Restrict)
+  @@index([userId, goalId, activityDate, createdAt, id], map: "savings_goal_activity_history_idx")
+  @@index([userId, activityDate, type], map: "savings_goal_activity_report_idx")
+  @@unique([userId, requestKey], map: "savings_goal_activity_user_request_key")
+  @@map("savings_goal_activities")
 }
