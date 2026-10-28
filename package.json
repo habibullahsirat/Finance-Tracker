@@ -14,7 +14,9 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:status": "prisma migrate status",
-    "test:finance": "node --test tests/finance-money.test.mjs",
+    "test:finance": "node --test tests/finance-money.test.mjs tests/budget-rules.test.mjs",
+    "test:budgets": "node --test tests/budgets.test.mjs",
+    "test": "node --test tests/*.test.mjs",
     "postinstall": "prisma generate"
   },
   "dependencies": {

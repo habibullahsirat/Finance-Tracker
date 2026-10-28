@@ -5,7 +5,7 @@ import { createCategoryAction, deleteCategoryAction, updateCategoryAction } from
 import type { TransactionType } from "@/generated/prisma/client";
 
 const COLORS = ["#b75e46", "#5876a0", "#8266a7", "#4c8290", "#55917a", "#b37b35", "#4c7191", "#9c6484", "#aa755e", "#477f8b", "#75806e", "#398161", "#517aa0", "#6d8e4d", "#846ba7", "#a96886", "#727f65", "#27684f"];
-type Category = { id: string; name: string; type: TransactionType; color: string; isDefault: boolean; _count: { transactions: number } };
+type Category = { id: string; name: string; type: TransactionType; color: string; isDefault: boolean; _count: { transactions: number; budgets: number } };
 
 function ColorSelect({ name, defaultValue }: { name: string; defaultValue: string }) {
   return <select name={name} aria-label="Category color" defaultValue={defaultValue}>{COLORS.map((color) => <option key={color} value={color}>{color}</option>)}</select>;
@@ -35,8 +35,8 @@ function CategoryRow({ category }: { category: Category }) {
         <button className="button button-small" disabled={editing}>{editing ? "Saving…" : "Save"}</button>
         {editState.message && <span role={editState.success ? "status" : "alert"} className={editState.success ? "form-message success" : "form-message"}>{editState.message}</span>}
       </form>
-      <span className="category-usage">{category._count.transactions} transactions</span>
-      <form action={deleteAction} onSubmit={(event) => { if (!window.confirm(`Delete ${category.name}? Categories with transactions cannot be deleted.`)) event.preventDefault(); }}>
+      <span className="category-usage">{category._count.transactions} transactions · {category._count.budgets} budgets</span>
+      <form action={deleteAction} onSubmit={(event) => { if (!window.confirm(`Delete ${category.name}? Categories referenced by transactions or budgets cannot be deleted.`)) event.preventDefault(); }}>
         <input type="hidden" name="categoryId" value={category.id} />
         <button className="text-danger" disabled={deleting}>{deleting ? "Deleting…" : "Delete"}</button>
         {deleteState.message && <span role={deleteState.success ? "status" : "alert"} className={deleteState.success ? "form-message success" : "form-message"}>{deleteState.message}</span>}

@@ -6,6 +6,9 @@ import { Suspense } from "react";
 import { formatBdt } from "@/lib/finance/money.mjs";
 import { formatCalendarDate } from "@/lib/finance/dates";
 import { getDashboardSummary } from "@/lib/transactions/service";
+import { getTodayDateOnly } from "@/lib/finance/dates";
+import { listCurrentBudgets } from "@/lib/budgets/service";
+import { BudgetProgress } from "@/components/budgets/budget-progress";
 
 async function DashboardContent({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   // This page verifies a Supabase session and reads profile data, so it belongs
@@ -13,7 +16,8 @@ async function DashboardContent({ searchParams }: { searchParams: Promise<{ erro
   await connection();
   const user = await getCurrentUser();
   if (!user) return null;
-  const [profile, summary] = await Promise.all([ensureProfile(user), getDashboardSummary(user.id)]);
+  const today = getTodayDateOnly();
+  const [profile, summary, currentBudgets] = await Promise.all([ensureProfile(user), getDashboardSummary(user.id), listCurrentBudgets(user.id, today)]);
   const query = await searchParams;
   return <div className="page-content"><p className="eyebrow"><span className="eyebrow-dot" />YOUR WORKSPACE</p><h1>Good to see you{profile.fullName ? `, ${profile.fullName}` : ""}.</h1>
     <p className="dashboard-intro">Here is your financial activity for {summary.period.label}. Amounts are shown in BDT; no currency conversion is applied.</p>
@@ -24,6 +28,9 @@ async function DashboardContent({ searchParams }: { searchParams: Promise<{ erro
       <article className="summary-card"><span>Total expenses</span><strong className="expense-text">{formatBdt(summary.expenses)}</strong><small>{summary.period.label}</small></article>
       <article className="summary-card"><span>Net cash flow</span><strong className={summary.net.startsWith("-") ? "expense-text" : "income-text"}>{formatBdt(summary.net)}</strong><small>Income minus expenses</small></article>
       <article className="summary-card"><span>Transactions</span><strong>{summary.count}</strong><small>{summary.period.label}</small></article>
+    </section>
+    <section className="dashboard-budget-section"><div className="widget-heading"><div><span className="summary-label">BUDGET PROGRESS</span><h2>Current spending limits</h2></div><div className="dashboard-budget-links"><Link href="/dashboard/budgets">All budgets →</Link><Link href="/dashboard/budgets/new">Create budget ＋</Link></div></div>
+      {!currentBudgets.rows.length ? <div className="budget-empty-inline"><p>No budgets cover today. Create a monthly or custom spending limit to track expenses.</p><Link className="button button-small" href="/dashboard/budgets/new">Create a budget</Link></div> : <div className="dashboard-budget-grid">{currentBudgets.rows.map((budget) => <article className="dashboard-budget-card" key={budget.id}><div><Link href={`/dashboard/budgets/${budget.id}`}><strong>{budget.name}</strong></Link><small>{budget.scope === "OVERALL" ? "All expense categories" : budget.category?.name} · {budget.startDate} – {budget.endDate}</small></div><BudgetProgress budget={budget} />{budget.spendingStatus !== "ON_TRACK" && <p className={`budget-alert ${budget.spendingStatus === "EXCEEDED" ? "alert-exceeded" : budget.spendingStatus === "APPROACHING_LIMIT" ? "alert-approaching" : ""}`} role="status">{budget.spendingStatus === "EXCEEDED" ? `Overspending by ${formatBdt(budget.overAmount)}.` : budget.spendingStatus === "APPROACHING_LIMIT" ? "Approaching this spending limit." : "Budget period has not started."}</p>}</article>)}</div>}
     </section>
     {!summary.recent.length ? <section className="finance-empty dashboard-empty"><span className="feature-icon">✳</span><div><h2>Start with your first transaction</h2><p>There is no recorded activity yet. Add income or an expense to see your financial overview grow.</p></div><Link className="button button-small" href="/dashboard/transactions/new">Add transaction</Link></section> : <div className="dashboard-widgets">
       <section className="widget-card"><div className="widget-heading"><div><span className="summary-label">LATEST ACTIVITY</span><h2>Recent transactions</h2></div><Link href="/dashboard/transactions">View all →</Link></div>

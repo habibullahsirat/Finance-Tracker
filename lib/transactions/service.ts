@@ -71,7 +71,7 @@ export async function listCategories(userId: string) {
   return getPrismaClient().category.findMany({
     where: { userId },
     orderBy: [{ type: "asc" }, { isDefault: "desc" }, { name: "asc" }],
-    include: { _count: { select: { transactions: true } } },
+    include: { _count: { select: { transactions: true, budgets: true } } },
   });
 }
 
@@ -113,13 +113,14 @@ export async function deleteCategory(userId: string, categoryId: string): Promis
   const prisma = getPrismaClient();
   const category = await prisma.category.findFirst({
     where: { id: categoryId, userId },
-    select: { id: true, isDefault: true, _count: { select: { transactions: true } } },
+    select: { id: true, isDefault: true, _count: { select: { transactions: true, budgets: true } } },
   });
   if (!category) return "Category was not found.";
 
   const blocked = categoryDeletionBlock({
     isDefault: category.isDefault,
     transactionCount: category._count.transactions,
+    budgetCount: category._count.budgets,
   });
   if (blocked) return blocked;
 
@@ -129,7 +130,7 @@ export async function deleteCategory(userId: string, categoryId: string): Promis
     return null;
   } catch {
     // The database RESTRICT foreign key closes the race with concurrent writes.
-    return "This category is in use. Reassign or delete its transactions first.";
+    return "This category is in use. Reassign or delete its transactions and budgets first.";
   }
 }
 

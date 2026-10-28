@@ -16,6 +16,7 @@ model Profile {
 
   transactions Transaction[]
   categories   Category[]
+  budgets      Budget[]
 
   @@map("profiles")
 }
@@ -23,6 +24,16 @@ model Profile {
 enum TransactionType {
   INCOME
   EXPENSE
+}
+
+enum BudgetScope {
+  OVERALL
+  CATEGORY
+}
+
+enum BudgetPeriodType {
+  MONTHLY
+  CUSTOM
 }
 
 model Category {
@@ -38,13 +49,37 @@ model Category {
 
   profile      Profile       @relation(fields: [userId], references: [id], onDelete: Restrict)
   transactions Transaction[]
+  budgets      Budget[]
 
   // The three-column key lets Transaction enforce that owner and type match
   // the referenced category at the database level.
+  @@unique([userId, id], map: "categories_user_id_id_key")
   @@unique([userId, id, type], map: "categories_user_id_id_type_key")
   @@unique([userId, type, normalizedName], map: "categories_user_type_normalized_name_key")
   @@index([userId, type], map: "categories_user_id_type_idx")
   @@map("categories")
+}
+
+model Budget {
+  id         String           @id @default(uuid()) @db.Uuid
+  userId     String           @map("user_id") @db.Uuid
+  name       String           @db.VarChar(100)
+  scope      BudgetScope
+  categoryId String?          @map("category_id") @db.Uuid
+  periodType BudgetPeriodType @map("period_type")
+  startDate  DateTime         @map("start_date") @db.Date
+  endDate    DateTime         @map("end_date") @db.Date
+  amount     Decimal          @db.Decimal(12, 2)
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  profile  Profile   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  category Category? @relation(fields: [userId, categoryId], references: [userId, id], onDelete: Restrict)
+
+  @@index([userId, startDate, endDate], map: "budgets_user_period_idx")
+  @@index([userId, scope, periodType], map: "budgets_user_scope_period_type_idx")
+  @@index([userId, categoryId], map: "budgets_user_category_idx")
+  @@map("budgets")
 }
 
 model Transaction {

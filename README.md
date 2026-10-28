@@ -1,6 +1,6 @@
 # FinTrack
 
-FinTrack is a personal finance application for tracking income and spending. Phase 1 established the Next.js and PostgreSQL foundation, Phase 2 added Supabase Auth and protected account pages, and Phase 3 adds transaction and category management with a monthly dashboard.
+FinTrack is a personal finance application for tracking income, expenses, and spending plans. Phase 1 established the Next.js and PostgreSQL foundation, Phase 2 added Supabase Auth and protected account pages, Phase 3 added transaction and category management, and Phase 4 adds budgets with real transaction-based progress.
 
 ## Technology stack
 
@@ -117,7 +117,9 @@ For a fresh development database, Prisma records a new migration in `prisma/migr
 | `npm run db:migrate -- --name <name>` | Create and apply a development migration. Requires database configuration. |
 | `npm run db:deploy` | Apply committed pending migrations without creating a shadow database. |
 | `npm run db:status` | Check migration status. Requires database configuration. |
-| `npm run test:finance` | Run pure unit tests for money and transaction validation rules. |
+| `npm run test:finance` | Run Phase 3 money/transaction tests and category/budget deletion-policy coverage. |
+| `npm run test:budgets` | Run pure budget-period, spending, and status tests. |
+| `npm test` | Run all Node unit tests. |
 
 ## Authentication setup
 
@@ -129,21 +131,22 @@ Phase 2 added registration, password login, email confirmation, password recover
 
 ## Database security
 
-Migration `20261028120000_profiles_rls` enables Row Level Security on `public.profiles`, removes `anon`/`PUBLIC` access, and permits authenticated users to access only the row whose UUID matches `auth.uid()`. It is applied to the configured database. The Phase 3 migration similarly enables RLS for `categories` and `transactions`, granting authenticated clients owner-filtered SELECT only; `anon` has no access. Both were verified after deployment. Prisma server operations connect separately and are guarded by server-side ownership checks. Review future committed migrations before running `npm run db:deploy`; do not use `migrate reset` against a project database.
+Migration `20261028120000_profiles_rls` enables Row Level Security on `public.profiles`, removes `anon`/`PUBLIC` access, and permits authenticated users to access only the row whose UUID matches `auth.uid()`. It is applied to the configured database. The Phase 3 and Phase 4 migrations similarly enable RLS for financial tables, granting authenticated clients owner-filtered SELECT only; `anon` has no access. Policies and grants were verified after deployment. Prisma server operations connect separately and are guarded by server-side ownership checks. Review future committed migrations before running `npm run db:deploy`; do not use `migrate reset` against a project database.
 
 ## Project structure
 
 ```text
-app/                 Public pages, authentication routes/actions, dashboard, and styles
-components/           Authentication forms, transaction forms, category management, and dashboard controls
+app/                 Public pages, authentication/budget/transaction actions, dashboard, and styles
+components/           Authentication forms, transaction/category/budget controls, dashboard widgets
 lib/auth/             Session verification and safe redirect helpers
 lib/supabase/         Browser/server clients and cookie-refresh proxy
 lib/profile/          Server-only profile persistence
 lib/finance/          Financial date, money, and authenticated profile context helpers
 lib/transactions/     Server-only transaction/category logic, filters, and validation rules
+lib/budgets/          Budget validation, filtered SQL aggregation, progress, and status rules
 lib/env.ts            Validated server environment access
 lib/prisma.ts        Lazy, reusable Prisma client for server code
-prisma/              PostgreSQL schema and migration history, including Phase 3 financial tables/RLS
+prisma/              PostgreSQL schema and migration history, including transaction, category, and budget tables/RLS
 generated/prisma/    Generated Prisma Client; not committed
 public/              Static public assets
 ```
@@ -155,6 +158,16 @@ public/              Static public assets
 Categories have a per-user normalized-name uniqueness rule, type, and color. Built-in categories are seeded on first finance visit per user and cannot be renamed or removed. Custom categories cannot be removed while transactions reference them. A composite foreign key ensures a transaction's category belongs to the same user and has the same income/expense type. Indexes support user-scoped date, type, and category queries.
 
 The additive migration `20261028130000_financial_transactions` creates the enum, tables, constraints, and indexes without changing or dropping existing data. It enables RLS and grants authenticated Data API clients SELECT only, limited to rows where `user_id` matches `auth.uid()`. Writes go through authenticated, owner-checked Server Actions and server-only Prisma. Do not grant client mutation privileges without adding and reviewing matching RLS policies.
+
+## Budget management
+
+Phase 4 adds an owner-scoped `Budget` model with overall or expense-category scope, monthly or custom inclusive date periods, and exact `DECIMAL(12,2)` limits. A composite owner/category foreign key prevents a budget from referencing another user's category. A database check requires a category exactly when scope is `CATEGORY`; Server Actions additionally verify that it is an expense category. PostgreSQL partial unique indexes allow at most one overall budget per exact period and one category budget per category/exact period, including concurrent requests.
+
+Actual spending is derived from transactions where `type = EXPENSE`, `user_id` matches the budget owner, transaction date falls between inclusive boundaries, and (for category budgets) category ID matches. The dashboard and current-period progress stop at today's Asia/Dhaka date; historical periods use their full end date. Income is excluded. Remaining amount is limit minus spend and may be negative. The percentage is rounded to one decimal for display. For active periods, 80% through exactly 100% is “Approaching limit”; strictly over 100% is “Exceeded”. Period state (not started/active/completed) is displayed separately so completed overspending remains visible. Overall and category budgets may overlap and are separate monitoring views, never summed as independent spend.
+
+Budget lists use one bounded page query with grouped transaction aggregation and an owner-scoped count query, rather than one transaction scan per budget. The dashboard previews up to 50 active budgets; the budget list is paginated. Budget detail shows up to the latest 50 qualifying expenses. Budget, transaction, and category mutations revalidate budget views. Category deletion is blocked while any transaction or budget references the category. Scope and category stay fixed after budget creation; name, limit, and period remain editable. No recurring budgets or external email/SMS/push alerts are implemented.
+
+Migration `20261028140000_budgets` adds the budget enums/table, indexes, referential/check constraints, partial uniqueness indexes, and authenticated owner-read RLS. The migration is additive and preserves existing transaction and category rows.
 
 ## Security practices
 
@@ -175,9 +188,9 @@ The additive migration `20261028130000_financial_transactions` creates the enum,
 
 ## Implemented scope
 
-Implemented: project foundation, Supabase Auth and protected account pages, profile synchronization, transaction and category CRUD, owner-scoped filtering/search/sorting/pagination, current-month income/expense/net/count summary, recent activity, and expense totals by category.
+Implemented: project foundation, Supabase Auth and protected account pages, profile synchronization, transaction/category CRUD and filtering, budget CRUD and progress tracking, and dashboard financial and budget summaries.
 
-Deferred: financial accounts, budgets, savings goals, debts, recurring transactions, reports, notifications, and exports.
+Deferred: financial accounts, savings goals, debts, recurring transactions/budgets, external notifications, advanced reports, and exports.
 
 ## Applying the Phase 3 migration
 
@@ -191,6 +204,8 @@ npm run db:status
 
 `db:deploy` applies pending migrations and does not require `SHADOW_DATABASE_URL`. Do not use `db:migrate` or reset commands against a production or otherwise unintended database.
 
+Phase 4 migration `20261028140000_budgets` was generated, reviewed, and applied successfully to the configured database. `npm run db:status` reports the migration history is current. For a future database, use the same `db:status` → `db:deploy` → `db:status` workflow.
+
 ## Validation results
 
 The unit test suite uses Node's built-in test runner and does not require a database. End-to-end UI checks still require a configured Supabase session.
@@ -200,9 +215,25 @@ The unit test suite uses Node's built-in test runner and does not require a data
 | Lint | PASS | `npm run lint`. |
 | TypeScript | PASS | `npm run typecheck`. |
 | Prisma schema | PASS | `npm run db:validate` and `npm run db:generate`. |
-| Unit tests | PASS | `npm run test:finance`. |
+| Unit tests | PASS | `npm test`: 18 tests passed, including month/leap-year boundaries, inclusive spending, scope/owner filtering, exact remaining amounts, warning thresholds, and completed-budget overspending. |
 | Production build | PASS | `npm run build` completed with Next.js 16.4.3. |
 | Migration application | PASS | `20261028130000_financial_transactions` applied successfully; migration status reports current. |
+| Phase 4 migration | PASS | `20261028140000_budgets` applied successfully; RLS, authenticated SELECT, constraints, indexes, and aggregation SQL were verified against PostgreSQL. |
+
+## Manual budget verification
+
+After signing in:
+
+1. Create an overall monthly budget and a category monthly budget for the same month; confirm both are allowed and are not added together.
+2. Try creating a duplicate overall period and duplicate category/period; confirm the app reports a conflict, including when submissions race.
+3. Create custom periods and test the inclusive first/last dates; reject invalid ranges, amounts, and malformed categories.
+4. Record expenses and income inside/outside a budget period; verify only owned expenses within the period are counted and category budgets match only their selected category.
+5. Edit, delete, reassign, or change the date/type of a transaction and verify the dashboard and budget detail recalculate.
+6. Test 79.9%, 80%, exactly 100%, and over 100%; confirm status and remaining/over amounts, including on completed historical periods.
+7. Create future and past monthly budgets (including February/leap-year periods); verify not-started/completed labels and historical totals.
+8. Filter and paginate budgets by scope, period, category, status, and month. Attempt to open or mutate a different user's budget ID.
+9. Confirm a category with a budget cannot be deleted, and deleting a budget leaves transactions intact.
+10. Review the dashboard and budget forms/list/detail at mobile, tablet, and desktop widths; verify keyboard operation and readable status text.
 
 ## Manual transaction verification
 
