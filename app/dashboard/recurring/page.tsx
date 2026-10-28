@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { connection } from "next/server";
 import { requireFinanceUser } from "@/lib/finance/context";
 import { formatBdt } from "@/lib/finance/money.mjs";
@@ -8,7 +9,7 @@ import { materializeMyDueAction, recordOccurrenceAction, skipOccurrenceAction } 
 
 const frequency = (value: string, interval: number) => `${interval > 1 ? `Every ${interval} ` : ""}${value.toLowerCase()}`;
 
-export default async function RecurringPage({ searchParams }: { searchParams: Promise<{ checked?: string; error?: string }> }) {
+async function RecurringContent({ searchParams }: { searchParams: Promise<{ checked?: string; error?: string }> }) {
   await connection();
   const user = await requireFinanceUser();
   const [rules, due, query] = await Promise.all([listRecurringRules(user.id), getDueOccurrences(user.id), searchParams]);
@@ -21,4 +22,8 @@ export default async function RecurringPage({ searchParams }: { searchParams: Pr
       {!rules.length ? <div className="finance-empty"><span className="feature-icon">↻</span><div><h2>No recurring schedules yet</h2><p>Create a rule for repeating income or expenses.</p></div><Link className="button button-small" href="/dashboard/recurring/new">Create schedule</Link></div> : <div className="recurring-list">{rules.map((rule) => <Link className="recurring-row recurring-rule-row" href={`/dashboard/recurring/${rule.id}`} key={rule.id}><div><strong>{rule.name}</strong><span>{rule.category.name} · {frequency(rule.frequency, rule.interval)} · {rule.nextOccurrenceDate ? `Next ${formatCalendarDate(rule.nextOccurrenceDate)}` : "No further occurrences"}</span></div><strong className={rule.type === "INCOME" ? "income-text" : "expense-text"}>{formatBdt(rule.amount.toFixed(2))}</strong><span className={`recurring-status ${rule.status.toLowerCase()}`}>{rule.status.toLowerCase()}</span></Link>)}</div>}
     </section>
   </div>;
+}
+
+export default function RecurringPage({ searchParams }: { searchParams: Promise<{ checked?: string; error?: string }> }) {
+  return <Suspense fallback={<div className="loading-shell">Loading recurring schedules…</div>}><RecurringContent searchParams={searchParams} /></Suspense>;
 }
