@@ -346,3 +346,11 @@ After configuring the Supabase URL/key, email redirects, and applying migrations
 11. Verify `anon` has no profile privileges and authenticated JWTs can only access their own profile row.
 
 These authentication checks require a configured Supabase Auth project and email delivery. Financial persistence checks additionally require the Phase 3 migration to be applied.
+
+## Phase 9 — UI and accessibility foundations
+
+The visual system uses a light financial workspace canvas, navy application navigation, blue primary actions, and teal/red semantic financial indicators. Shared tokens and presentation rules live in `app/premium.css`; route styles continue to live with the existing global, budget, recurring, reports, goals, and settings stylesheets. Inter and Manrope are loaded through `next/font` and self-hosted by the production build.
+
+The workspace navigation keeps its existing destinations and shows active-route state. At mobile widths it collapses into an accessible menu button with Escape dismissal and keyboard focus restoration. Shared surfaces, forms, tables, filters, badges, and empty states now use consistent spacing, focus, border, and reduced-motion behavior. The marketing preview is explicitly labeled illustrative and no longer claims finance tracking is a future feature.
+
+No database, financial calculation, authentication, form field, API contract, URL, or server-action behavior was changed for the visual refresh. Responsive CSS targets narrow mobile, tablet, and desktop widths, but this environment did not produce browser screenshots; inspect authenticated finance screens and the mobile menu in a browser before release.

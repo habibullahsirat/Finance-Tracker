@@ -80,7 +80,7 @@ export default async function Home() {
             </div>
             <div className="hero-note">
               <span className="note-icon" aria-hidden="true">✳</span>
-              <span>Accounts are ready; finance tracking is coming in a future phase.</span>
+              <span>Track transactions, plan budgets, and follow savings goals in one place.</span>
             </div>
           </div>
 
@@ -112,7 +112,7 @@ export default async function Home() {
               <div className="card-divider" />
               <div className="card-footer">
                 <div className="legend"><span className="legend-dot" /> Your progress</div>
-                <span className="preview-tag">A PREVIEW OF WHAT’S AHEAD</span>
+                <span className="preview-tag">ILLUSTRATIVE PRODUCT PREVIEW</span>
               </div>
             </div>
             <div className="floating-note"><span className="floating-icon">✦</span><span>Make every<br />decision count.</span></div>
