@@ -428,10 +428,10 @@ erDiagram
     PROFILE ||--o{ SAVINGS_GOAL_ACTIVITY : records
     PROFILE ||--o{ EXPORT_RATE_LIMIT_BUCKET : limits
     CATEGORY ||--o{ TRANSACTION : classifies
-    CATEGORY o|--o{ BUDGET : scopes
+    CATEGORY |o--o{ BUDGET : scopes
     CATEGORY ||--o{ RECURRING_RULE : classifies
     RECURRING_RULE ||--o{ RECURRING_OCCURRENCE : generates
-    RECURRING_OCCURRENCE o|--o| TRANSACTION : records_as
+    RECURRING_OCCURRENCE |o--o| TRANSACTION : records_as
     SAVINGS_GOAL ||--o{ SAVINGS_GOAL_ACTIVITY : records
 ```
 
