@@ -7,8 +7,12 @@ const EXPORT_LIMIT = 10;
 
 export async function consumeFinancialExportQuota(userId: string) {
   const prisma = getPrismaClient();
-  await prisma.$executeRaw(Prisma.sql`DELETE FROM public.export_rate_limit_buckets WHERE user_id = ${userId}::uuid AND scope = 'financial-export' AND window_start < now() - interval '24 hours'`);
-  const rows = await prisma.$queryRaw<Array<{ allowed: boolean; retry_after: number }>>(Prisma.sql`
+  await prisma.$executeRaw(
+    Prisma.sql`DELETE FROM public.export_rate_limit_buckets WHERE user_id = ${userId}::uuid AND scope = 'financial-export' AND window_start < now() - interval '24 hours'`,
+  );
+  const rows = await prisma.$queryRaw<
+    Array<{ allowed: boolean; retry_after: number }>
+  >(Prisma.sql`
     WITH current_window AS (
       SELECT to_timestamp(floor(extract(epoch FROM now()) / ${WINDOW_SECONDS}) * ${WINDOW_SECONDS}) AS window_start
     ), changed AS (
