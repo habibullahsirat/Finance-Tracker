@@ -20,8 +20,14 @@ export function getTodayDateOnly(): string {
 export function getCurrentMonthRange() {
   const { year, month } = dhakaParts();
   const monthNumber = Number(month);
-  const lastDay = new Date(Date.UTC(Number(year), monthNumber, 0)).toISOString().slice(0, 10);
-  return { start: `${year}-${month}-01`, end: lastDay, label: `${year}-${month}` };
+  const lastDay = new Date(Date.UTC(Number(year), monthNumber, 0))
+    .toISOString()
+    .slice(0, 10);
+  return {
+    start: `${year}-${month}-01`,
+    end: lastDay,
+    label: `${year}-${month}`,
+  };
 }
 
 export function dateOnlyToDatabaseDate(value: string): Date {
