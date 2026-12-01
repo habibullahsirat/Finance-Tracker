@@ -6,13 +6,14 @@ export type SupabasePublicConfig = {
 export function isSupabaseConfigured(): boolean {
   return Boolean(
     process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() &&
-      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim(),
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim(),
   );
 }
 
 export function getSupabasePublicConfig(): SupabasePublicConfig {
   const urlValue = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-  const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
+  const publishableKey =
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
   const missing = [
     !urlValue && "NEXT_PUBLIC_SUPABASE_URL",
     !publishableKey && "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
@@ -34,7 +35,9 @@ export function getSupabasePublicConfig(): SupabasePublicConfig {
     (url.hostname === "localhost" || url.hostname === "127.0.0.1");
 
   if (url.protocol !== "https:" && !isLocalHttp) {
-    throw new Error("NEXT_PUBLIC_SUPABASE_URL must use HTTPS outside localhost.");
+    throw new Error(
+      "NEXT_PUBLIC_SUPABASE_URL must use HTTPS outside localhost.",
+    );
   }
 
   const key = publishableKey!;
@@ -42,14 +45,21 @@ export function getSupabasePublicConfig(): SupabasePublicConfig {
   let isLegacyAnon = false;
   if (key.split(".").length === 3) {
     try {
-      const payload = JSON.parse(atob(key.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))) as { role?: unknown };
+      const payload = JSON.parse(
+        atob(key.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")),
+      ) as { role?: unknown };
       isLegacyAnon = payload.role === "anon";
-      if (payload.role === "service_role" || payload.role === "supabase_admin") {
+      if (
+        payload.role === "service_role" ||
+        payload.role === "supabase_admin"
+      ) {
         throw new Error("privileged");
       }
     } catch (error) {
       if (error instanceof Error && error.message === "privileged") {
-        throw new Error("Use a Supabase publishable or anon key here; privileged keys must stay server-side.");
+        throw new Error(
+          "Use a Supabase publishable or anon key here; privileged keys must stay server-side.",
+        );
       }
     }
   }
