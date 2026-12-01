@@ -22,7 +22,9 @@ export async function createClient() {
         } catch (error) {
           if (
             error instanceof Error &&
-            /Cookies can only be modified|Cookies can only be set/i.test(error.message)
+            /Cookies can only be modified|Cookies can only be set/i.test(
+              error.message,
+            )
           ) {
             // Server Components cannot write response cookies. proxy.ts refreshes
             // sessions before rendering; Server Actions and Route Handlers can write.
