@@ -3,10 +3,20 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { Prisma, TransactionType } from "@/generated/prisma/client";
 import { subtractMoney } from "@/lib/finance/money.mjs";
-import { dateOnlyToDatabaseDate, getCurrentMonthRange } from "@/lib/finance/dates";
+import {
+  dateOnlyToDatabaseDate,
+  getCurrentMonthRange,
+} from "@/lib/finance/dates";
 import { getPrismaClient } from "@/lib/prisma";
-import { categoryDeletionBlock, categoryMatchesTransaction } from "@/lib/transactions/rules.mjs";
-import { transactionOrderBy, transactionWhere, type TransactionListFilters } from "@/lib/transactions/query";
+import {
+  categoryDeletionBlock,
+  categoryMatchesTransaction,
+} from "@/lib/transactions/rules.mjs";
+import {
+  transactionOrderBy,
+  transactionWhere,
+  type TransactionListFilters,
+} from "@/lib/transactions/query";
 
 const DEFAULT_CATEGORIES = [
   { name: "Food & Dining", type: TransactionType.EXPENSE, color: "#b75e46" },
@@ -28,9 +38,15 @@ const DEFAULT_CATEGORIES = [
   { name: "Other Income", type: TransactionType.INCOME, color: "#727f65" },
 ] as const;
 
-export function isReservedDefaultCategory(type: TransactionType, name: string): boolean {
+export function isReservedDefaultCategory(
+  type: TransactionType,
+  name: string,
+): boolean {
   const normalizedName = name.trim().toLowerCase();
-  return DEFAULT_CATEGORIES.some((category) => category.type === type && category.name.toLowerCase() === normalizedName);
+  return DEFAULT_CATEGORIES.some(
+    (category) =>
+      category.type === type && category.name.toLowerCase() === normalizedName,
+  );
 }
 
 export async function ensureDefaultCategories(userId: string): Promise<void> {
@@ -39,8 +55,13 @@ export async function ensureDefaultCategories(userId: string): Promise<void> {
     where: { userId, isDefault: true },
     select: { type: true, normalizedName: true },
   });
-  const existingKeys = new Set(existing.map((category) => `${category.type}:${category.normalizedName}`));
-  const missing = DEFAULT_CATEGORIES.filter((category) => !existingKeys.has(`${category.type}:${category.name.toLowerCase()}`));
+  const existingKeys = new Set(
+    existing.map((category) => `${category.type}:${category.normalizedName}`),
+  );
+  const missing = DEFAULT_CATEGORIES.filter(
+    (category) =>
+      !existingKeys.has(`${category.type}:${category.name.toLowerCase()}`),
+  );
   if (missing.length === 0) return;
 
   const now = new Date();
@@ -62,7 +83,9 @@ export async function ensureDefaultCategories(userId: string): Promise<void> {
     console.error("FinTrack category initialization failed", {
       errorType: error instanceof Error ? error.name : "unknown",
     });
-    throw new Error("Categories are temporarily unavailable. Please try again.");
+    throw new Error(
+      "Categories are temporarily unavailable. Please try again.",
+    );
   }
 }
 
@@ -75,17 +98,26 @@ export async function listCategories(userId: string) {
   });
 }
 
-export async function getCategoryForOwner(userId: string, categoryId: string, type: string) {
-  const category = await getPrismaClient().category.findFirst({ where: { id: categoryId, userId } });
+export async function getCategoryForOwner(
+  userId: string,
+  categoryId: string,
+  type: string,
+) {
+  const category = await getPrismaClient().category.findFirst({
+    where: { id: categoryId, userId },
+  });
   if (!categoryMatchesTransaction(userId, type, category)) return null;
   return category;
 }
 
-export async function createCategory(userId: string, input: {
-  name: string;
-  type: TransactionType;
-  color: string;
-}) {
+export async function createCategory(
+  userId: string,
+  input: {
+    name: string;
+    type: TransactionType;
+    color: string;
+  },
+) {
   return getPrismaClient().category.create({
     data: {
       userId,
@@ -98,22 +130,39 @@ export async function createCategory(userId: string, input: {
   });
 }
 
-export async function updateCategory(userId: string, categoryId: string, input: {
-  name: string;
-  color: string;
-}) {
+export async function updateCategory(
+  userId: string,
+  categoryId: string,
+  input: {
+    name: string;
+    color: string;
+  },
+) {
   const result = await getPrismaClient().category.updateMany({
     where: { id: categoryId, userId, isDefault: false },
-    data: { name: input.name, normalizedName: input.name.toLowerCase(), color: input.color },
+    data: {
+      name: input.name,
+      normalizedName: input.name.toLowerCase(),
+      color: input.color,
+    },
   });
   return result.count;
 }
 
-export async function deleteCategory(userId: string, categoryId: string): Promise<string | null> {
+export async function deleteCategory(
+  userId: string,
+  categoryId: string,
+): Promise<string | null> {
   const prisma = getPrismaClient();
   const category = await prisma.category.findFirst({
     where: { id: categoryId, userId },
-    select: { id: true, isDefault: true, _count: { select: { transactions: true, budgets: true, recurringRules: true } } },
+    select: {
+      id: true,
+      isDefault: true,
+      _count: {
+        select: { transactions: true, budgets: true, recurringRules: true },
+      },
+    },
   });
   if (!category) return "Category was not found.";
 
@@ -126,7 +175,9 @@ export async function deleteCategory(userId: string, categoryId: string): Promis
   if (blocked) return blocked;
 
   try {
-    const result = await prisma.category.deleteMany({ where: { id: categoryId, userId, isDefault: false } });
+    const result = await prisma.category.deleteMany({
+      where: { id: categoryId, userId, isDefault: false },
+    });
     if (result.count === 0) return "Category was not found.";
     return null;
   } catch {
@@ -135,47 +186,72 @@ export async function deleteCategory(userId: string, categoryId: string): Promis
   }
 }
 
-export async function createTransaction(userId: string, input: {
-  type: TransactionType;
-  amount: string;
-  categoryId: string;
-  description: string;
-  transactionDate: string;
-  requestKey?: string;
-}) {
+export async function createTransaction(
+  userId: string,
+  input: {
+    type: TransactionType;
+    amount: string;
+    categoryId: string;
+    description: string;
+    transactionDate: string;
+    requestKey?: string;
+  },
+) {
   const prisma = getPrismaClient();
   if (input.requestKey) {
-    const previous = await prisma.transaction.findFirst({ where: { userId, requestKey: input.requestKey }, select: { id: true } });
+    const previous = await prisma.transaction.findFirst({
+      where: { userId, requestKey: input.requestKey },
+      select: { id: true },
+    });
     if (previous) return previous;
   }
-  try { return await prisma.transaction.create({
-    data: {
-      userId,
-      ...(input.requestKey ? { requestKey: input.requestKey } : {}),
-      categoryId: input.categoryId,
-      type: input.type,
-      amount: new Prisma.Decimal(input.amount),
-      description: input.description,
-      transactionDate: dateOnlyToDatabaseDate(input.transactionDate),
-    },
-    select: { id: true },
-  }); } catch (error) {
-    if (input.requestKey && error && typeof error === "object" && "code" in error && error.code === "P2002") {
-      const previous = await prisma.transaction.findFirst({ where: { userId, requestKey: input.requestKey }, select: { id: true } });
+  try {
+    return await prisma.transaction.create({
+      data: {
+        userId,
+        ...(input.requestKey ? { requestKey: input.requestKey } : {}),
+        categoryId: input.categoryId,
+        type: input.type,
+        amount: new Prisma.Decimal(input.amount),
+        description: input.description,
+        transactionDate: dateOnlyToDatabaseDate(input.transactionDate),
+      },
+      select: { id: true },
+    });
+  } catch (error) {
+    if (
+      input.requestKey &&
+      error &&
+      typeof error === "object" &&
+      "code" in error &&
+      error.code === "P2002"
+    ) {
+      const previous = await prisma.transaction.findFirst({
+        where: { userId, requestKey: input.requestKey },
+        select: { id: true },
+      });
       if (previous) return previous;
     }
     throw error;
   }
 }
 
-export async function getTransactionForOwner(userId: string, transactionId: string) {
+export async function getTransactionForOwner(
+  userId: string,
+  transactionId: string,
+) {
   return getPrismaClient().transaction.findFirst({
     where: { id: transactionId, userId },
-    include: { category: { select: { id: true, name: true, type: true, color: true } } },
+    include: {
+      category: { select: { id: true, name: true, type: true, color: true } },
+    },
   });
 }
 
-export async function listTransactions(userId: string, filters: TransactionListFilters) {
+export async function listTransactions(
+  userId: string,
+  filters: TransactionListFilters,
+) {
   const prisma = getPrismaClient();
   const where = transactionWhere(userId, filters);
   const totalCount = await prisma.transaction.count({ where });
@@ -187,8 +263,12 @@ export async function listTransactions(userId: string, filters: TransactionListF
     skip: (page - 1) * filters.pageSize,
     take: filters.pageSize,
     select: {
-      id: true, type: true, amount: true, description: true,
-      transactionDate: true, createdAt: true,
+      id: true,
+      type: true,
+      amount: true,
+      description: true,
+      transactionDate: true,
+      createdAt: true,
       category: { select: { id: true, name: true, color: true } },
     },
   });
@@ -206,27 +286,54 @@ export async function getDashboardSummary(userId: string) {
     },
   };
 
-  const [incomeAggregate, expenseAggregate, count, expenseGroups, recent] = await Promise.all([
-    prisma.transaction.aggregate({ where: { ...baseWhere, type: TransactionType.INCOME }, _sum: { amount: true } }),
-    prisma.transaction.aggregate({ where: { ...baseWhere, type: TransactionType.EXPENSE }, _sum: { amount: true } }),
-    prisma.transaction.count({ where: baseWhere }),
-    prisma.transaction.groupBy({
-      by: ["categoryId"], where: { ...baseWhere, type: TransactionType.EXPENSE },
-      _sum: { amount: true }, orderBy: { categoryId: "asc" },
-    }),
-    prisma.transaction.findMany({
-      where: { userId }, orderBy: [{ transactionDate: "desc" }, { createdAt: "desc" }, { id: "desc" }], take: 5,
-      select: { id: true, type: true, amount: true, description: true, transactionDate: true, category: { select: { name: true, color: true } } },
-    }),
-  ]);
+  const [incomeAggregate, expenseAggregate, count, expenseGroups, recent] =
+    await Promise.all([
+      prisma.transaction.aggregate({
+        where: { ...baseWhere, type: TransactionType.INCOME },
+        _sum: { amount: true },
+      }),
+      prisma.transaction.aggregate({
+        where: { ...baseWhere, type: TransactionType.EXPENSE },
+        _sum: { amount: true },
+      }),
+      prisma.transaction.count({ where: baseWhere }),
+      prisma.transaction.groupBy({
+        by: ["categoryId"],
+        where: { ...baseWhere, type: TransactionType.EXPENSE },
+        _sum: { amount: true },
+        orderBy: { categoryId: "asc" },
+      }),
+      prisma.transaction.findMany({
+        where: { userId },
+        orderBy: [
+          { transactionDate: "desc" },
+          { createdAt: "desc" },
+          { id: "desc" },
+        ],
+        take: 5,
+        select: {
+          id: true,
+          type: true,
+          amount: true,
+          description: true,
+          transactionDate: true,
+          category: { select: { name: true, color: true } },
+        },
+      }),
+    ]);
 
   const income = incomeAggregate._sum.amount ?? new Prisma.Decimal(0);
   const expenses = expenseAggregate._sum.amount ?? new Prisma.Decimal(0);
   const expenseCategoryIds = expenseGroups.map((group) => group.categoryId);
   const categories = expenseCategoryIds.length
-    ? await prisma.category.findMany({ where: { userId, id: { in: expenseCategoryIds } }, select: { id: true, name: true, color: true } })
+    ? await prisma.category.findMany({
+        where: { userId, id: { in: expenseCategoryIds } },
+        select: { id: true, name: true, color: true },
+      })
     : [];
-  const categoryMap = new Map(categories.map((category) => [category.id, category]));
+  const categoryMap = new Map(
+    categories.map((category) => [category.id, category]),
+  );
 
   return {
     period: month,
@@ -240,17 +347,24 @@ export async function getDashboardSummary(userId: string) {
         ? [{ ...category, amount: group._sum.amount.toFixed(2) }]
         : [];
     }),
-    recent: recent.map((transaction) => ({ ...transaction, amount: transaction.amount.toFixed(2) })),
+    recent: recent.map((transaction) => ({
+      ...transaction,
+      amount: transaction.amount.toFixed(2),
+    })),
   };
 }
 
-export async function updateTransaction(userId: string, transactionId: string, input: {
-  type: TransactionType;
-  amount: string;
-  categoryId: string;
-  description: string;
-  transactionDate: string;
-}) {
+export async function updateTransaction(
+  userId: string,
+  transactionId: string,
+  input: {
+    type: TransactionType;
+    amount: string;
+    categoryId: string;
+    description: string;
+    transactionDate: string;
+  },
+) {
   return getPrismaClient().$transaction(async (tx) => {
     const update = await tx.transaction.updateMany({
       where: { id: transactionId, userId },
@@ -268,11 +382,23 @@ export async function updateTransaction(userId: string, transactionId: string, i
 
 export async function deleteTransaction(userId: string, transactionId: string) {
   return getPrismaClient().$transaction(async (tx) => {
-    const transaction = await tx.transaction.findFirst({ where: { id: transactionId, userId }, select: { recurringOccurrenceId: true } });
+    const transaction = await tx.transaction.findFirst({
+      where: { id: transactionId, userId },
+      select: { recurringOccurrenceId: true },
+    });
     if (!transaction) return 0;
     if (transaction.recurringOccurrenceId) {
-      await tx.recurringOccurrence.updateMany({ where: { id: transaction.recurringOccurrenceId, userId, status: "PROCESSED" }, data: { status: "SCHEDULED", processedAt: null } });
+      await tx.recurringOccurrence.updateMany({
+        where: {
+          id: transaction.recurringOccurrenceId,
+          userId,
+          status: "PROCESSED",
+        },
+        data: { status: "SCHEDULED", processedAt: null },
+      });
     }
-    return (await tx.transaction.deleteMany({ where: { id: transactionId, userId } })).count;
+    return (
+      await tx.transaction.deleteMany({ where: { id: transactionId, userId } })
+    ).count;
   });
 }
