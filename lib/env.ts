@@ -18,7 +18,9 @@ export function getRequiredServerEnv(
         (url.protocol !== "https:" && url.protocol !== "http:") ||
         url.username ||
         url.password ||
-        (url.protocol === "http:" && url.hostname !== "localhost" && url.hostname !== "127.0.0.1")
+        (url.protocol === "http:" &&
+          url.hostname !== "localhost" &&
+          url.hostname !== "127.0.0.1")
       ) {
         throw new Error();
       }
