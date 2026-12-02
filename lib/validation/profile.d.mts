@@ -1,1 +1,3 @@
-export function validateDisplayName(value: unknown): { ok: true; value: string } | { ok: false; message: string };
+export function validateDisplayName(
+  value: unknown,
+): { ok: true; value: string } | { ok: false; message: string };
