@@ -7,10 +7,7 @@ export function readText(formData: FormData, key: string): string {
 }
 
 export function isValidEmail(value: string): boolean {
-  return (
-    value.length <= 254 &&
-    /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value)
-  );
+  return value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value);
 }
 
 export function validatePassword(value: string): string | null {
